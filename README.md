@@ -4,9 +4,34 @@ A hands-free sentence composer. Words bloom around the centre of a dark field; y
 choose one by pointing at it with your head and holding still. The look is a
 projected eye-chart — duochrome red for aiming, green for committing.
 
-It is a single static page. No build step, no bundler, no server.
+Two static pages, no build step, no bundler, no server: a setup page that grants
+the camera, calibrates the pointer and configures predictions, and the composer
+itself.
 
 **[Live demo](https://barnickelus.github.io/Nod-type/)** (once Pages is enabled — see below)
+
+---
+
+## Setup page
+
+`index.html` is a three-step setup, and the front door. Nothing in it is required —
+every step can be skipped, and the composer still works by touch on built-in word
+lists.
+
+1. **Camera** — reports whether the origin is secure *before* you press anything,
+   then requests the camera and loads the face tracker. Failures are named
+   (permission refused, no camera, camera busy) rather than left opaque.
+2. **Calibrate** — sets the neutral pose and tunes pointer gain against a live
+   preview that uses the composer's own mapping and ring layout. Try to touch all
+   eight rings: reaching them here means reaching the petals there.
+3. **Predictions** — takes a prediction endpoint, saves it, and tests it against
+   the real contract, showing the words that come back.
+
+What it captures is written to `optotype.*` keys in this browser's local storage,
+which the composer reads on load, so a pointer calibrated here arrives there
+already centred. The camera grant carries over too — the composer opens straight
+into head mode rather than asking again. The `Setup` link in the composer's bottom
+strip comes back.
 
 ---
 
@@ -27,10 +52,13 @@ twitchy. **Eye assist** toggles the iris trim.
 
 ### Calibrating
 
+The setup page does this with a live preview and a reach test, and what it saves
+carries over. The composer keeps the same controls for adjusting in place:
+
 1. Press **Start camera** and allow the permission prompt.
 2. Look at the centre of the screen with your head in a neutral, comfortable pose.
 3. Press **Center**. That pose becomes the origin — everything is measured
-   relative to it.
+   relative to it, and it is saved for next time.
 
 Re-centre any time you shift in your seat. The `Face` LED shows tracking state.
 
@@ -47,14 +75,16 @@ new one.
 ## Running it
 
 Head tracking needs a camera, and browsers only grant camera access on a **secure
-origin** — HTTPS or `localhost`. Opening `index.html` as a `file://` URL gives you
-touch mode only.
+origin** — HTTPS or `localhost`. Opening the pages as `file://` URLs gives you
+touch mode only; the setup page says so up front instead of letting the permission
+prompt fail mysteriously.
 
 Locally:
 
 ```bash
 python3 -m http.server 8000
-# then open http://localhost:8000
+# then open http://localhost:8000        setup
+#      or http://localhost:8000/app/     straight to the composer
 ```
 
 On GitHub Pages: **Settings → Pages → Build and deployment → Source: GitHub
@@ -76,10 +106,12 @@ POST  { "context": "The morning", "n": 7 }
 ->    { "words": [ { "w": "light", "p": 0.31 }, ... ] }
 ```
 
-A plain array of strings works too. Configure the URL either way:
+A plain array of strings works too. Step 03 of the setup page is the easy way to
+configure it — it saves the URL and tests it in place. The query string still
+works, and is still sticky:
 
 ```
-https://your-site/?api=https://your-proxy.example/predict   # sticky, saved locally
+https://your-site/app/?api=https://your-proxy.example/predict   # saved locally
 ```
 
 ```html
@@ -127,10 +159,14 @@ text itself.
 
 ---
 
-## Layout
+## Files
 
 ```
-index.html                      the whole app
+index.html                      setup: camera, calibration, prediction endpoint
+app/index.html                  the composer — the whole app, one file
 examples/predict-worker/        optional prediction proxy
 .github/workflows/pages.yml     deploys the repo root to GitHub Pages
 ```
+
+The composer stays self-contained: it reads the settings the setup page leaves in
+local storage, but it has no dependency on that page and works opened on its own.

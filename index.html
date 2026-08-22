@@ -2,363 +2,425 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="OPTOTYPE — a hands-free sentence composer driven by head pose and iris trim.">
-<title>OPTOTYPE — head-pointer composer</title>
+<meta name="description" content="OPTOTYPE setup — grant the camera, calibrate the head pointer, and point the composer at a prediction endpoint.">
+<title>OPTOTYPE — setup</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
 <style>
-  /* Dark exam-room field. Projected-chart aesthetic:
-     field  #0F0F11  darkened room
-     chart  #EDEDE6  projected optotype white
-     red    #FF4054  duochrome red  = aiming
-     green  #35E07A  duochrome green = committing
-     ghost  #70706A  chrome / hints                     */
+  /* Same projected-chart palette as the composer, so setup and app read as one
+     room: field = darkened exam room, chart = projected optotype white,
+     duochrome red for aiming, green for committing. */
   :root{
     --field:#0F0F11; --chart:#EDEDE6; --red:#FF4054; --grn:#35E07A; --ghost:#70706A;
+    --rule:#2A2A2E; --raise:#17171A;
   }
-  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%;overflow:hidden;background:var(--field)!important;color:var(--chart);
-    font-family:'Archivo',sans-serif}
-  #field{position:fixed;inset:0;background:var(--field);z-index:0}
-  button{font:inherit;background:none;border:none;cursor:pointer;color:inherit}
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{min-height:100%;background:var(--field);color:var(--chart);
+    font-family:'Archivo',system-ui,sans-serif;font-size:15px;line-height:1.6;
+    padding:clamp(28px,6vw,64px) 20px 96px}
+  .wrap{max-width:720px;margin:0 auto}
+  a{color:var(--chart)}
+  button,input,select{font:inherit;color:inherit}
+  :focus-visible{outline:2px solid var(--red);outline-offset:3px}
 
-  /* ---- composed line ---- */
-  #lineRow{position:fixed;top:0;left:0;right:0;padding:14px 18px 8px;text-align:center;z-index:5;
-    pointer-events:none}
-  #eyebrow{font-size:10px;letter-spacing:.26em;color:var(--ghost);text-transform:uppercase;font-weight:600}
-  #sentence{font-family:'Instrument Serif',serif;font-size:clamp(22px,4.2vw,38px);line-height:1.25;
-    min-height:1.3em;margin-top:4px;color:var(--chart)}
-  #sentence .caret{display:inline-block;width:2px;height:.9em;background:var(--red);
-    vertical-align:-.1em;margin-left:2px;animation:blink 1.1s steps(1) infinite}
-  @keyframes blink{50%{opacity:0}}
+  /* ---- masthead ---- */
+  .eyebrow{font-size:10px;letter-spacing:.26em;text-transform:uppercase;font-weight:600;
+    color:var(--ghost)}
+  h1{font-family:'Instrument Serif',serif;font-weight:400;font-size:clamp(38px,8vw,64px);
+    line-height:1.05;letter-spacing:.01em;margin:10px 0 0}
+  .lede{margin-top:14px;color:#B9B9B2;max-width:56ch}
+  .chart{margin-top:26px;display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;
+    color:var(--ghost);border-top:1px solid var(--rule);
+    padding:12px 0 0;font-size:11px;letter-spacing:.18em;text-transform:uppercase;font-weight:600}
+  .chart .sep{color:var(--rule)}
 
-  /* ---- stage / petals ---- */
-  #stage{position:fixed;inset:0;touch-action:manipulation;z-index:1}
-  .petal{position:absolute;transform:translate(-50%,-50%);text-align:center;user-select:none;
-    -webkit-user-select:none;white-space:nowrap;color:var(--chart);cursor:pointer;
-    font-weight:var(--fw,600);font-size:var(--fs,28px);padding:14px;transition:color .12s}
-  .petal.util{color:var(--ghost);font-size:17px;font-weight:500;letter-spacing:.08em}
-  .petal.hot{color:var(--red)}
-  .petal.committed{color:var(--grn)}
-  .petal .ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-    pointer-events:none;opacity:0;transition:opacity .1s}
-  .petal.hot .ring{opacity:1}
-  .ring circle.track{fill:none;stroke:var(--red);stroke-opacity:.25;stroke-width:2.5}
-  .ring circle.fill{fill:none;stroke:var(--grn);stroke-width:2.5;stroke-linecap:round;
-    transform:rotate(-90deg);transform-origin:center}
+  /* ---- steps ---- */
+  .step{margin-top:38px;padding-top:26px;border-top:1px solid var(--rule)}
+  .step.dim > .body{opacity:.4;pointer-events:none}
+  .head{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap}
+  .num{font-family:'Instrument Serif',serif;font-size:30px;color:var(--ghost);
+    line-height:1;min-width:1.4em}
+  h2{font-size:16px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;flex:1}
+  .body{margin:14px 0 0 44px}
+  @media (max-width:560px){ .body{margin-left:0} }
+  .note{color:#B9B9B2;max-width:60ch}
+  .note + .note{margin-top:10px}
+  .fine{font-size:13px;color:var(--ghost);max-width:62ch}
 
-  /* crosshair: only shown in head-tracking mode */
-  #cross{position:absolute;width:34px;height:34px;transform:translate(-50%,-50%);
-    pointer-events:none;z-index:4;display:none}
-  #cross::before,#cross::after{content:'';position:absolute;background:var(--red)}
-  #cross::before{left:50%;top:0;width:1.5px;height:100%;transform:translateX(-50%)}
-  #cross::after{top:50%;left:0;height:1.5px;width:100%;transform:translateY(-50%)}
-  #cross .dot{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;
-    background:var(--red);transform:translate(-50%,-50%)}
-
-  /* ---- bottom strip ---- */
-  #strip{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;
-    gap:10px;padding:10px 14px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
-    color:var(--ghost);z-index:6;background:linear-gradient(transparent,var(--field) 45%)}
-  #strip button{padding:8px 14px;border:1px solid #3A3A3E;border-radius:2px;letter-spacing:.12em;
-    text-transform:uppercase;font-size:11px;font-weight:600;color:var(--chart)}
-  #strip button:active{background:var(--chart);color:var(--field)}
-  #strip .stat{margin-left:auto;display:flex;gap:12px;align-items:center}
+  /* ---- status pills ---- */
   .led{display:inline-block;width:7px;height:7px;border-radius:50%;background:#3A3A3E;
-    margin-right:5px;vertical-align:middle}
+    margin-right:7px;vertical-align:middle;flex:none}
   .led.on{background:var(--grn)}
-  label.tog{display:flex;align-items:center;gap:6px;cursor:pointer}
-  input[type=range]{width:78px;accent-color:var(--chart)}
+  .led.warn{background:var(--red)}
+  .pill{display:inline-flex;align-items:center;font-size:10px;letter-spacing:.16em;
+    text-transform:uppercase;font-weight:600;color:var(--ghost);white-space:nowrap}
 
-  #cam{position:fixed;right:12px;bottom:56px;width:92px;border-radius:3px;z-index:6;
-    transform:scaleX(-1);opacity:.9;border:1px solid #3A3A3E;display:none}
+  /* ---- controls ---- */
+  .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:16px}
+  button.act{padding:11px 18px;border:1px solid #3A3A3E;border-radius:2px;background:none;
+    letter-spacing:.14em;text-transform:uppercase;font-size:11px;font-weight:700;cursor:pointer;
+    transition:background .12s,color .12s,border-color .12s}
+  button.act:hover:not(:disabled){border-color:var(--chart)}
+  button.act:active:not(:disabled){background:var(--chart);color:var(--field)}
+  button.act:disabled{opacity:.35;cursor:not-allowed}
+  button.act.ghost{color:var(--ghost)}
+  input[type=url],input[type=text]{width:100%;padding:11px 12px;background:var(--raise);
+    border:1px solid #3A3A3E;border-radius:2px;font-size:14px}
+  input[type=url]::placeholder{color:#5A5A55}
+  input[type=range]{width:150px;accent-color:var(--chart)}
+  label.tog{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:11px;
+    letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--ghost)}
+  label.tog output{color:var(--chart);font-variant-numeric:tabular-nums;min-width:2.4em}
 
-  #toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font-size:12px;
-    line-height:1.5;letter-spacing:.06em;color:var(--ghost);z-index:7;text-align:center;
-    max-width:82vw;pointer-events:none}
+  .msg{margin-top:14px;font-size:13px;line-height:1.55;color:var(--ghost);max-width:62ch}
+  .msg.ok{color:var(--grn)}
+  .msg.bad{color:var(--red)}
+  .msg:empty{display:none}
 
-  @media (prefers-reduced-motion:reduce){ #sentence .caret{animation:none} }
+  /* ---- calibration preview ---- */
+  .previewRow{display:flex;gap:16px;flex-wrap:wrap;align-items:flex-start;margin-top:18px}
+  #preview{position:relative;flex:1 1 340px;min-width:280px;aspect-ratio:4/3;max-height:340px;
+    background:var(--raise);border:1px solid var(--rule);border-radius:3px;overflow:hidden}
+  #preview .target{position:absolute;width:34px;height:34px;border-radius:50%;
+    border:1.5px solid #3A3A3E;transform:translate(-50%,-50%);transition:border-color .15s,background .15s}
+  #preview .target.hit{border-color:var(--grn);background:rgba(53,224,122,.14)}
+  #preview .origin{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;
+    background:var(--rule);transform:translate(-50%,-50%)}
+  #ptr{position:absolute;width:30px;height:30px;transform:translate(-50%,-50%);display:none}
+  #ptr::before,#ptr::after{content:'';position:absolute;background:var(--red)}
+  #ptr::before{left:50%;top:0;width:1.5px;height:100%;transform:translateX(-50%)}
+  #ptr::after{top:50%;left:0;height:1.5px;width:100%;transform:translateY(-50%)}
+  #previewHint{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;
+    text-align:center;padding:20px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--ghost)}
+  #cam{width:150px;border-radius:3px;border:1px solid var(--rule);transform:scaleX(-1);
+    display:none;flex:none}
+  .reach{margin-top:12px;font-size:11px;letter-spacing:.16em;text-transform:uppercase;
+    font-weight:600;color:var(--ghost)}
+  .reach b{color:var(--chart);font-variant-numeric:tabular-nums}
+
+  /* ---- prediction test output ---- */
+  .words{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+  .words span{padding:5px 11px;border:1px solid var(--rule);border-radius:2px;font-size:13px;
+    color:var(--chart)}
+  .words span i{color:var(--ghost);font-style:normal;font-size:11px;margin-left:6px;
+    font-variant-numeric:tabular-nums}
+  pre.contract{margin-top:14px;padding:12px 14px;background:var(--raise);border:1px solid var(--rule);
+    border-radius:2px;font-size:12.5px;line-height:1.6;overflow-x:auto;color:#B9B9B2;
+    font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+
+  /* ---- launch ---- */
+  #launch{margin-top:44px;padding-top:28px;border-top:1px solid var(--rule)}
+  a.go{display:inline-block;padding:16px 30px;border:1px solid var(--chart);border-radius:2px;
+    text-decoration:none;letter-spacing:.16em;text-transform:uppercase;font-size:12px;font-weight:700;
+    transition:background .12s,color .12s}
+  a.go:hover{background:var(--chart);color:var(--field)}
+  .foot{margin-top:22px;font-size:12px;color:var(--ghost);display:flex;flex-wrap:wrap;gap:8px 18px}
+  .foot a{color:var(--ghost)}
+  .foot a:hover{color:var(--chart)}
 </style>
 </head>
 <body>
-<div id="field"></div>
+<div class="wrap">
 
-<div id="lineRow">
-  <div id="eyebrow">Tap a word — or start the camera and point with your head</div>
-  <div id="sentence"><span class="caret"></span></div>
+  <header>
+    <div class="eyebrow">Hands-free sentence composer</div>
+    <h1>OPTOTYPE</h1>
+    <p class="lede">Words bloom around the centre of a dark field; you choose one by pointing at
+      it with your head and holding still. Three steps set that up. None of them are
+      required — skip to the bottom and the composer opens in touch mode.</p>
+    <div class="chart">
+      <span class="pill"><span class="led" id="ledSecure"></span><span id="txtSecure">Origin</span></span>
+      <span class="sep">/</span>
+      <span class="pill"><span class="led" id="ledCam"></span>Camera</span>
+      <span class="sep">/</span>
+      <span class="pill"><span class="led" id="ledFace"></span>Face</span>
+      <span class="sep">/</span>
+      <span class="pill"><span class="led" id="ledApi"></span>Predict</span>
+    </div>
+  </header>
+
+  <!-- ============ 01 CAMERA ============ -->
+  <section class="step" id="step1">
+    <div class="head"><span class="num">01</span><h2>Camera</h2></div>
+    <div class="body">
+      <p class="note">Head pointing needs a camera. Frames are processed in this browser by
+        MediaPipe FaceMesh and never leave the device — nothing about your face is uploaded
+        anywhere, by this page or the composer.</p>
+      <p class="note" id="secureNote"></p>
+      <div class="row">
+        <button class="act" id="btnCam">Request camera</button>
+        <button class="act ghost" id="btnCamStop" hidden>Stop camera</button>
+      </div>
+      <div class="msg" id="camMsg"></div>
+    </div>
+  </section>
+
+  <!-- ============ 02 CALIBRATE ============ -->
+  <section class="step dim" id="step2">
+    <div class="head"><span class="num">02</span><h2>Calibrate</h2>
+      <span class="pill" id="step2Gate">Needs the camera</span></div>
+    <div class="body">
+      <p class="note">Sit as you mean to sit. Look at the centre of the box, then press
+        <b>Set centre</b> — that pose becomes the origin, and everything is measured from it.
+        Then try to touch all eight rings by moving your head. If you can't reach the edges,
+        raise the gains; if the crosshair twitches, lower them.</p>
+
+      <div class="previewRow">
+        <div id="preview">
+          <div class="origin"></div>
+          <div id="ptr"></div>
+          <div id="previewHint">Start the camera to see the pointer</div>
+        </div>
+        <video id="cam" playsinline muted></video>
+      </div>
+      <div class="reach">Rings reached <b><span id="reachN">0</span>/8</b></div>
+
+      <div class="row">
+        <label class="tog">Gain H
+          <input id="gainH" type="range" min="2" max="14" step="0.5" value="7">
+          <output id="outH">7</output></label>
+        <label class="tog">Gain V
+          <input id="gainV" type="range" min="2" max="14" step="0.5" value="9">
+          <output id="outV">9</output></label>
+        <label class="tog"><input id="eyeAssist" type="checkbox" checked> Eye assist</label>
+      </div>
+      <div class="row">
+        <button class="act" id="btnCenter">Set centre</button>
+        <button class="act ghost" id="btnReach">Reset rings</button>
+      </div>
+      <p class="fine" style="margin-top:14px">Eye assist mixes iris offset in at low gain as a fine
+        trim on top of the coarse head pointer, so small corrections don't need your neck. These
+        settings and the centre pose are saved in this browser and picked up by the composer.</p>
+      <div class="msg" id="calMsg"></div>
+    </div>
+  </section>
+
+  <!-- ============ 03 PREDICTIONS ============ -->
+  <section class="step" id="step3">
+    <div class="head"><span class="num">03</span><h2>Predictions</h2>
+      <span class="pill">Optional</span></div>
+    <div class="body">
+      <p class="note">With nothing configured the composer runs on built-in word lists — fully
+        usable, deliberately generic. For real predictions, give it an endpoint that speaks this
+        contract:</p>
+      <pre class="contract">POST  { "context": "The morning", "n": 7 }
+->    { "words": [ { "w": "light", "p": 0.31 }, … ] }</pre>
+      <p class="fine">A plain array of strings works too. A static page can't hold an API key, so
+        this has to be a small proxy you control — <code>examples/predict-worker/</code> in the repo
+        is a ~100-line Cloudflare Worker that does exactly this and nothing else.</p>
+
+      <div class="row" style="margin-top:18px">
+        <input type="url" id="apiUrl" placeholder="https://your-proxy.example/predict"
+               spellcheck="false" autocomplete="off" inputmode="url">
+      </div>
+      <div class="row">
+        <button class="act" id="btnTest">Save &amp; test</button>
+        <button class="act ghost" id="btnClear">Clear</button>
+      </div>
+      <div class="msg" id="apiMsg"></div>
+      <div class="words" id="apiWords"></div>
+    </div>
+  </section>
+
+  <!-- ============ LAUNCH ============ -->
+  <section id="launch">
+    <a class="go" id="btnGo" href="app/">Open the composer</a>
+    <div class="foot">
+      <span id="goHint">Touch mode — tap a word to commit it.</span>
+      <a href="https://github.com/barnickelus/Nod-type#readme">Read the docs</a>
+      <a href="#" id="btnReset">Reset all settings</a>
+    </div>
+  </section>
+
 </div>
 
-<div id="stage"></div>
-<div id="toast"></div>
-<video id="cam" playsinline muted></video>
-
-<div id="strip">
-  <button id="btnCam">Start camera</button>
-  <button id="btnCenter">Center</button>
-  <label class="tog">H <input id="gainH" type="range" min="2" max="14" step="0.5" value="7"></label>
-  <label class="tog">V <input id="gainV" type="range" min="2" max="14" step="0.5" value="9"></label>
-  <label class="tog"><input id="eyeAssist" type="checkbox" checked> Eye assist</label>
-  <div class="stat">
-    <span><span class="led" id="ledFace"></span>Face</span>
-    <span><span class="led" id="ledAI"></span>Predict</span>
-  </div>
-</div>
-
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
 <script>
 "use strict";
 /* =====================================================================
-   OPTOTYPE COMPOSER v2
-   Two input modes, explicit:
-   - TOUCH (default): tap a petal to commit. No dwell, no crosshair.
-   - HEAD  (camera on + face found): crosshair pointer, dwell to commit.
-     Head pose = coarse pointer, iris offset = low-gain fine trim.
-   Petal size + variable font weight encode prediction probability.
+   OPTOTYPE SETUP
+   Grants the camera, calibrates the head pointer, and points the composer
+   at a prediction endpoint. Everything it captures goes into the same
+   `optotype.*` localStorage keys that app/index.html reads on load, so
+   this page configures the composer without passing anything through the
+   URL. Nothing here is mandatory: with no camera and no endpoint the
+   composer still works by touch, on built-in word lists.
    ===================================================================== */
 
-const stage = document.getElementById('stage');
-const sentenceEl = document.getElementById('sentence');
-const toast = document.getElementById('toast');
+const $ = id => document.getElementById(id);
 
-const DWELL_MS = 700;
-const REARM_MS = 500;
-const HIT_R = 70;
+/* Shared with app/index.html — same keys, same tolerance for storage being
+   unavailable (private mode, blocked cookies). */
+const CFG = {
+  get(k, d){ try { const v = localStorage.getItem('optotype.'+k); return v === null ? d : v; }
+             catch(e){ return d; } },
+  set(k, v){ try { localStorage.setItem('optotype.'+k, v); } catch(e){} },
+  del(k){    try { localStorage.removeItem('optotype.'+k); } catch(e){} }
+};
+function led(el, state){                       // state: 'on' | 'warn' | null
+  el.classList.toggle('on', state === 'on');
+  el.classList.toggle('warn', state === 'warn');
+}
+function say(el, text, kind){
+  el.textContent = text || '';
+  el.className = 'msg' + (kind ? ' ' + kind : '');
+}
 
-/* Word predictions come from an endpoint you control. A browser cannot call
-   the Anthropic API directly — the key would be public and the request is
-   blocked by CORS — so point this at a small server-side proxy that holds the
-   key. See README.md for a worked example. Configure it either way:
-     ?api=https://your-proxy.example/predict     (query string, sticky)
-     window.OPTOTYPE_PREDICT_URL = '...'         (inline script before this one)
-   With nothing configured the composer runs on its built-in word lists. */
-const PREDICT_URL = (() => {
-  try {
-    const q = new URLSearchParams(location.search).get('api');
-    if (q !== null) {
-      q ? localStorage.setItem('optotype.api', q) : localStorage.removeItem('optotype.api');
-    }
-    return window.OPTOTYPE_PREDICT_URL || localStorage.getItem('optotype.api') || null;
-  } catch (e) {
-    return window.OPTOTYPE_PREDICT_URL || null;
-  }
+/* ---------------- 01 camera ---------------- */
+const cam = $('cam'), btnCam = $('btnCam'), btnCamStop = $('btnCamStop'), camMsg = $('camMsg');
+let camRunning = false, faceMesh = null;
+
+/* Cameras are only offered on a secure origin, so say so before the user
+   presses anything and gets an opaque failure. */
+(function reportOrigin(){
+  const ok = window.isSecureContext;
+  led($('ledSecure'), ok ? 'on' : 'warn');
+  $('txtSecure').textContent = ok ? 'Secure origin' : 'Insecure origin';
+  $('secureNote').innerHTML = ok ? '' :
+    'This page is not on a secure origin, so the browser will refuse the camera. ' +
+    'Serve it over HTTPS or from <code>localhost</code> — <code>python3 -m http.server 8000</code> ' +
+    'in the repo root, then open <code>http://localhost:8000</code>. Touch mode works either way.';
+  btnCam.disabled = !ok;
 })();
 
-let words = [];
-let candidates = [];
-let petals = [];
-let lastCommitAt = 0;
-let fetchSeq = 0;
-let headMode = false;        // true only while camera running AND face tracked
-
-/* ---------------- geometry ---------------- */
-function bloomCenter(){
-  const topSafe = 96, botSafe = 120;
-  return { x: innerWidth/2, y: topSafe + (innerHeight - topSafe - botSafe)/2 };
-}
-function bloomRadius(){
-  const c = bloomCenter();
-  const rx = innerWidth/2 - 84;
-  const ry = Math.min(c.y - 96, innerHeight - 130 - c.y) - 10;
-  return Math.max(90, Math.min(rx, ry, Math.min(innerWidth, innerHeight)*0.34));
-}
-
-/* ---------------- pointer ---------------- */
-const ptr = { x: innerWidth/2, y: innerHeight/2, tx: innerWidth/2, ty: innerHeight/2 };
-const cross = document.createElement('div');
-cross.id = 'cross';
-cross.innerHTML = '<div class="dot"></div>';
-stage.appendChild(cross);
-
-/* ---------------- sentence ---------------- */
-function renderSentence(){
-  sentenceEl.textContent = words.join(' ') + (words.length ? ' ' : '');
-  const caret = document.createElement('span');
-  caret.className = 'caret';
-  sentenceEl.appendChild(caret);
-}
-
-/* ---------------- petals ---------------- */
-const SLOTS = 8;
-function slotAngle(i){ return -Math.PI/2 + i * (2*Math.PI/SLOTS); }
-const RANK_TO_SLOT = [0, 7, 1, 6, 2, 5, 3];
-
-function clearPetals(){ petals.forEach(p => p.el.remove()); petals = []; }
-
-function ringSVG(r){
-  const c = (2*Math.PI*r).toFixed(1);
-  return '<svg class="ring" width="'+(r*2+8)+'" height="'+(r*2+8)+'">' +
-    '<circle class="track" cx="'+(r+4)+'" cy="'+(r+4)+'" r="'+r+'"/>' +
-    '<circle class="fill" cx="'+(r+4)+'" cy="'+(r+4)+'" r="'+r+'" ' +
-    'stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'"/></svg>';
-}
-
-function addPetal(text, angle, radius, opts){
-  opts = opts || {};
-  const c = bloomCenter();
-  const cx = c.x + Math.cos(angle)*radius;
-  const cy = c.y + Math.sin(angle)*radius * 0.88;
-  const el = document.createElement('div');
-  el.className = 'petal' + (opts.util ? ' util' : '');
-  el.style.setProperty('--fs', (opts.size||28) + 'px');
-  el.style.setProperty('--fw', opts.weight||600);
-  el.style.left = cx + 'px';
-  el.style.top  = cy + 'px';
-  const rr = Math.max(36, (opts.size||28) * 1.15);
-  el.innerHTML = ringSVG(rr) + '<span>' + text + '</span>';
-  el.addEventListener('pointerdown', ev => {         // TAP = commit (touch mode)
-    ev.preventDefault();
-    flashCommit(el);
-    opts.action && opts.action();
+/* FaceMesh is ~3 MB of CDN payload. Someone who only wants touch mode should
+   never pay for it, so it loads on demand rather than in the document head. */
+function loadFaceMesh(){
+  if (window.FaceMesh) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js';
+    s.onload = () => window.FaceMesh ? resolve() : reject(new Error('no FaceMesh'));
+    s.onerror = () => reject(new Error('network'));
+    document.head.appendChild(s);
   });
-  stage.appendChild(el);
-  petals.push({ el, x: cx, y: cy, action: opts.action, dwell: 0,
-    ringFill: el.querySelector('.fill'), ringC: 2*Math.PI*rr });
 }
 
-function flashCommit(el){ el.classList.remove('hot'); el.classList.add('committed'); }
-
-function bloom(){
-  clearPetals();
-  const R = bloomRadius();
-  const maxP = (candidates[0] && candidates[0].p) || 1;
-  candidates.slice(0, 7).forEach((cd, i) => {
-    const t = Math.min(1, cd.p / maxP);
-    addPetal(cd.w, slotAngle(RANK_TO_SLOT[i]), R, {
-      size: Math.round(20 + t*22),
-      weight: Math.round(400 + t*500),
-      action: () => commitWord(cd.w)
-    });
-  });
-  addPetal('&#9003; undo', slotAngle(4.55), R*1.04, { util:true, action: undoWord });
-  addPetal('. stop', slotAngle(3.45), R*1.04, { util:true, action: endSentence });
-}
-
-/* ---------------- commit ---------------- */
-function commitWord(w){ words.push(w); afterCommit(); }
-function undoWord(){ words.pop(); afterCommit(); }
-function endSentence(){
-  if (words.length) words[words.length-1] += '.';
-  afterCommit(true);
-}
-function afterCommit(fresh){
-  lastCommitAt = performance.now();
-  renderSentence();
-  fetchPredictions(fresh);
-}
-
-/* ---------------- predictions ---------------- */
-const ledAI = document.getElementById('ledAI');
-
-/* Offline vocabulary. Small, deliberately generic, and good enough that the
-   composer is fully usable with no endpoint configured at all. */
-const FALLBACK_START = ['The','I','A','When','It','She','We'];
-const FALLBACK_NEXT  = ['light','morning','painting','was','and','over','the'];
-const FALLBACK_BIGRAM = {
-  the:    ['light','morning','room','window','door','water','edge'],
-  i:      ['was','have','think','remember','want','can','never'],
-  a:      ['little','moment','long','few','single','quiet','small'],
-  it:     ['was','felt','seemed','looked','is','had','never'],
-  we:     ['were','walked','stayed','never','had','should','could'],
-  she:    ['was','looked','said','turned','had','never','moved'],
-  when:   ['the','I','we','it','you','she','everything'],
-  was:    ['still','already','not','a','the','never','almost'],
-  and:    ['the','then','I','it','we','she','everything'],
-  of:     ['the','a','course','it','them','light','water'],
-  in:     ['the','a','front','which','time','that','my'],
-  to:     ['the','be','a','me','say','keep','find'],
-  is:     ['a','the','not','still','always','never','what']
+const CAM_ERR = {
+  NotAllowedError: 'Permission was refused. Allow the camera for this site in the address bar, then try again.',
+  NotFoundError:   'No camera found on this device.',
+  NotReadableError:'The camera is busy in another app or tab. Close that, then try again.',
+  OverconstrainedError:'No camera matched the requested format.',
+  SecurityError:   'The browser blocked the camera on this origin. Use HTTPS or localhost.'
 };
 
-function fallbackFor(context){
-  if (!context) return FALLBACK_START;
-  const last = context.split(/\s+/).pop().toLowerCase().replace(/[^a-z']/g,'');
-  return FALLBACK_BIGRAM[last] || FALLBACK_NEXT;
-}
-function rank(list){ return list.slice(0,7).map((w,i) => ({ w, p:(7-i)/28 })); }
-
-async function fetchPredictions(fresh){
-  const seq = ++fetchSeq;
-  const context = fresh ? '' : words.join(' ');
-
-  candidates = rank(fallbackFor(context));
-  bloom();
-
-  if (!PREDICT_URL){ ledAI.classList.remove('on'); return; }
-
+btnCam.addEventListener('click', async () => {
+  btnCam.disabled = true;
+  say(camMsg, 'Loading the tracker and requesting the camera…');
   try {
-    const res = await fetch(PREDICT_URL, {
-      method:'POST',
-      headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ context, n: 7 })
-    });
-    if (!res.ok) throw new Error('predict ' + res.status);
-    const data = await res.json();
-    if (seq !== fetchSeq) return;                    // a newer request won
-    const list = Array.isArray(data) ? data : data.words;
-    if (list && list.length){
-      candidates = list.slice(0,7).map((c,i) =>
-        typeof c === 'string' ? { w:c, p:(7-i)/28 } : { w:c.w, p:c.p });
-      bloom();
-      ledAI.classList.add('on');
-    }
+    await loadFaceMesh();
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false });
+    cam.srcObject = stream;
+    cam.style.display = 'block';
+    await cam.play();
+
+    faceMesh = new FaceMesh({ locateFile:
+      f => 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/' + f });
+    faceMesh.setOptions({ maxNumFaces:1, refineLandmarks:true,
+      minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
+    faceMesh.onResults(onResults);
+
+    camRunning = true;
+    led($('ledCam'), 'on');
+    btnCam.hidden = true; btnCamStop.hidden = false;
+    $('step2').classList.remove('dim');
+    $('step2Gate').textContent = 'Live';
+    $('previewHint').textContent = 'Looking for a face…';
+    $('ptr').style.display = 'block';
+    say(camMsg, 'Camera running. The grant carries into the composer, so it will not ask again.', 'ok');
+    updateGo();
+
+    const loop = async () => {
+      if (!camRunning) return;
+      try { await faceMesh.send({ image: cam }); } catch(e){}
+      requestAnimationFrame(loop);
+    };
+    loop();
   } catch(e){
-    if (seq === fetchSeq) ledAI.classList.remove('on');
+    stopCamera();
+    const name = e && e.name ? e.name : '';
+    say(camMsg, CAM_ERR[name] ||
+      (e && e.message === 'network'
+        ? 'The face-tracking library did not load — check the network, then try again.'
+        : 'Camera unavailable' + (name ? ' (' + name + ')' : '') + '. Touch mode still works.'), 'bad');
+  } finally {
+    btnCam.disabled = !window.isSecureContext;
   }
+});
+
+btnCamStop.addEventListener('click', () => {
+  stopCamera();
+  say(camMsg, 'Camera stopped.');
+});
+
+function stopCamera(){
+  camRunning = false;
+  const s = cam.srcObject;
+  if (s) s.getTracks().forEach(t => t.stop());
+  cam.srcObject = null;
+  cam.style.display = 'none';
+  led($('ledCam'), null); led($('ledFace'), null);
+  btnCam.hidden = false; btnCamStop.hidden = true;
+  $('step2').classList.add('dim');
+  $('step2Gate').textContent = 'Needs the camera';
+  $('ptr').style.display = 'none';
+  $('previewHint').textContent = 'Start the camera to see the pointer';
+  updateGo();
 }
 
-/* ---------------- dwell engine (HEAD MODE ONLY) ---------------- */
-let lastT = performance.now();
-function tick(t){
-  const dt = Math.min(50, t - lastT); lastT = t;
+/* ---------------- 02 calibrate ---------------- */
+const preview = $('preview'), ptrEl = $('ptr');
+const gainH = $('gainH'), gainV = $('gainV'), eyeAssist = $('eyeAssist');
+const calMsg = $('calMsg');
 
-  if (headMode){
-    const k = 1 - Math.pow(0.0015, dt/1000);
-    ptr.x += (ptr.tx - ptr.x) * k;
-    ptr.y += (ptr.ty - ptr.y) * k;
-    cross.style.display = 'block';
-    cross.style.left = ptr.x + 'px';
-    cross.style.top  = ptr.y + 'px';
+gainH.value    = CFG.get('gainH', gainH.value);
+gainV.value    = CFG.get('gainV', gainV.value);
+eyeAssist.checked = CFG.get('eyeAssist', '1') === '1';
 
-    const armed = (t - lastCommitAt) > REARM_MS;
-    let hot = null, hotD = 1e9;
-    for (const p of petals){
-      const d = Math.hypot(ptr.x - p.x, ptr.y - p.y);
-      if (d < HIT_R && d < hotD){ hot = p; hotD = d; }
-    }
-    for (const p of petals){
-      if (p === hot && armed){
-        p.dwell += dt;
-        p.el.classList.add('hot');
-        const f = Math.min(1, p.dwell / DWELL_MS);
-        p.ringFill.style.strokeDashoffset = p.ringC * (1 - f);
-        if (f >= 1){ flashCommit(p.el); p.dwell = 0; p.action && p.action(); break; }
-      } else {
-        p.dwell = Math.max(0, p.dwell - dt*2);
-        p.el.classList.remove('hot');
-        p.ringFill.style.strokeDashoffset =
-          p.ringC * (1 - Math.min(1, p.dwell/DWELL_MS));
-      }
-    }
-  } else {
-    cross.style.display = 'none';
-  }
-  requestAnimationFrame(tick);
+function showGains(){
+  $('outH').textContent = gainH.value;
+  $('outV').textContent = gainV.value;
 }
-requestAnimationFrame(tick);
+/* Only a deliberate change writes. Merely opening this page must not mint
+   settings — otherwise "reset all settings" undoes itself on the reload. */
+function saveGains(){
+  showGains();
+  CFG.set('gainH', gainH.value);
+  CFG.set('gainV', gainV.value);
+  CFG.set('eyeAssist', eyeAssist.checked ? '1' : '0');
+}
+gainH.addEventListener('input', saveGains);
+gainV.addEventListener('input', saveGains);
+eyeAssist.addEventListener('change', saveGains);
+showGains();
 
-/* ---------------- FaceMesh: head pose + iris trim ---------------- */
-const cam = document.getElementById('cam');
-const ledFace = document.getElementById('ledFace');
-const gainH = document.getElementById('gainH');
-const gainV = document.getElementById('gainV');
-const eyeAssist = document.getElementById('eyeAssist');
-const btnCam = document.getElementById('btnCam');
+/* Eight rings on the composer's ring layout, including its 0.88 vertical
+   squash — reaching them here means reaching the petals there. */
+const SLOTS = 8, targets = [];
+(function buildTargets(){
+  for (let i = 0; i < SLOTS; i++){
+    const a = -Math.PI/2 + i * (2*Math.PI/SLOTS);
+    const el = document.createElement('div');
+    el.className = 'target';
+    el.style.left = (50 + Math.cos(a)*34) + '%';
+    el.style.top  = (50 + Math.sin(a)*34*0.88) + '%';
+    preview.appendChild(el);
+    targets.push({ el, hit:false });
+  }
+})();
+function resetReach(){
+  targets.forEach(t => { t.hit = false; t.el.classList.remove('hit'); });
+  $('reachN').textContent = '0';
+}
+$('btnReach').addEventListener('click', resetReach);
 
-let neutral = null, lastPose = null, camRunning = false;
-
+/* Landmark math kept identical to app/index.html: the neutral pose captured
+   here is only meaningful there because both derive it the same way. */
 function poseFromLandmarks(lm){
   const L = lm[33], R = lm[263], nose = lm[1], chin = lm[152];
   const eyeMidX = (L.x + R.x)/2, eyeMidY = (L.y + R.y)/2;
@@ -378,16 +440,31 @@ function poseFromLandmarks(lm){
   return { yaw, pitch, ix, iy };
 }
 
+function savedNeutral(){
+  try {
+    const n = JSON.parse(CFG.get('neutral', 'null'));
+    if (!n || !isFinite(n.yaw) || !isFinite(n.pitch)) return null;
+    return { yaw:n.yaw, pitch:n.pitch, ix:+n.ix || 0, iy:+n.iy || 0 };
+  } catch(e){ return null; }
+}
+
+let neutral = savedNeutral(), lastPose = null;
+const ptr = { x:0, y:0, tx:0, ty:0, seeded:false };
+
 function onResults(res){
   const faces = res.multiFaceLandmarks;
   if (!faces || !faces.length){
-    ledFace.classList.remove('on'); headMode = false; return;
+    led($('ledFace'), null);
+    $('previewHint').textContent = 'No face in frame';
+    return;
   }
-  ledFace.classList.add('on');
-  headMode = true;
+  led($('ledFace'), 'on');
+  $('previewHint').textContent = '';
   lastPose = poseFromLandmarks(faces[0]);
   if (!neutral) neutral = Object.assign({}, lastPose);
 
+  /* Same mapping as the composer. Offsets are a fraction of the field, so a
+     gain tuned against this box holds at full-screen size. */
   const gH = parseFloat(gainH.value), gV = parseFloat(gainV.value);
   let dx = -(lastPose.yaw   - neutral.yaw)   * gH;
   let dy =  (lastPose.pitch - neutral.pitch) * gV * 1.6;
@@ -395,70 +472,150 @@ function onResults(res){
     dx += -(lastPose.ix - neutral.ix) * gH * 0.35;
     dy +=  (lastPose.iy - neutral.iy) * gV * 0.5;
   }
-  const c = bloomCenter();
-  ptr.tx = Math.max(10, Math.min(innerWidth-10,  c.x + dx * innerWidth  * 0.5));
-  ptr.ty = Math.max(10, Math.min(innerHeight-10, c.y + dy * innerHeight * 0.5));
+  const w = preview.clientWidth, h = preview.clientHeight;
+  ptr.tx = Math.max(6, Math.min(w-6, w/2 + dx * w * 0.5));
+  ptr.ty = Math.max(6, Math.min(h-6, h/2 + dy * h * 0.5));
+  if (!ptr.seeded){ ptr.x = ptr.tx; ptr.y = ptr.ty; ptr.seeded = true; }
 }
 
-function stopCamera(){
-  camRunning = false;
-  headMode = false;
-  ledFace.classList.remove('on');
-  const s = cam.srcObject;
-  if (s) s.getTracks().forEach(t => t.stop());
-  cam.srcObject = null;
-  cam.style.display = 'none';
-  btnCam.textContent = 'Start camera';
-  toast.textContent = '';
-}
+/* Same critically-damped follow the composer uses, so the pointer feels here
+   exactly as it will there. */
+let lastT = performance.now();
+function tick(t){
+  const dt = Math.min(50, t - lastT); lastT = t;
+  if (camRunning && ptr.seeded){
+    const k = 1 - Math.pow(0.0015, dt/1000);
+    ptr.x += (ptr.tx - ptr.x) * k;
+    ptr.y += (ptr.ty - ptr.y) * k;
+    ptrEl.style.left = ptr.x + 'px';
+    ptrEl.style.top  = ptr.y + 'px';
 
-btnCam.addEventListener('click', async () => {
-  if (camRunning){ stopCamera(); return; }
-  if (typeof FaceMesh === 'undefined'){
-    toast.textContent = 'Face tracking library did not load — check the network, then reload.';
+    let n = 0;
+    for (const tg of targets){
+      const r = tg.el.getBoundingClientRect(), p = preview.getBoundingClientRect();
+      const cx = r.left - p.left + r.width/2, cy = r.top - p.top + r.height/2;
+      if (!tg.hit && Math.hypot(ptr.x - cx, ptr.y - cy) < 26){
+        tg.hit = true; tg.el.classList.add('hit');
+      }
+      if (tg.hit) n++;
+    }
+    const prev = $('reachN').textContent;
+    if (String(n) !== prev){
+      $('reachN').textContent = n;
+      if (n === SLOTS) say(calMsg, 'All eight reached — the gains are good. Set the centre once more if you have shifted, then launch.', 'ok');
+    }
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+$('btnCenter').addEventListener('click', () => {
+  if (!lastPose){
+    say(calMsg, 'No face tracked yet — start the camera and face it, then set the centre.', 'bad');
     return;
   }
-  toast.textContent = 'Requesting camera…';
+  neutral = Object.assign({}, lastPose);
+  CFG.set('neutral', JSON.stringify(neutral));
+  ptr.tx = preview.clientWidth/2; ptr.ty = preview.clientHeight/2;
+  ptr.x = ptr.tx; ptr.y = ptr.ty;
+  resetReach();
+  say(calMsg, 'Centre set and saved. Now try to reach the eight rings.', 'ok');
+});
+
+/* ---------------- 03 predictions ---------------- */
+const apiUrl = $('apiUrl'), apiMsg = $('apiMsg'), apiWords = $('apiWords');
+apiUrl.value = CFG.get('api', '') || '';
+led($('ledApi'), apiUrl.value ? 'on' : null);
+
+function validateEndpoint(raw){
+  let u;
+  try { u = new URL(raw); } catch(e){ return 'That is not a URL — include the scheme, e.g. https://…'; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'The endpoint must be http or https.';
+  /* Mixed content only bites from an https page, and loopback is exempt —
+     a proxy on http://localhost is the normal local-development setup. */
+  const loopback = /^(localhost|127\.0\.0\.1|\[::1\])$/i.test(u.hostname);
+  if (location.protocol === 'https:' && u.protocol === 'http:' && !loopback)
+    return 'This page is HTTPS, so the browser will block a plain-http endpoint as mixed content. Use https.';
+  return null;
+}
+
+$('btnTest').addEventListener('click', async () => {
+  const raw = apiUrl.value.trim();
+  apiWords.innerHTML = '';
+  if (!raw){
+    CFG.del('api'); led($('ledApi'), null); updateGo();
+    say(apiMsg, 'Nothing saved — the composer will use its built-in word lists.');
+    return;
+  }
+  const bad = validateEndpoint(raw);
+  if (bad){ say(apiMsg, bad, 'bad'); return; }
+
+  /* Save first: a slow or offline endpoint is still the one they meant, and
+     the composer degrades to the built-in lists on any failure anyway. */
+  CFG.set('api', raw);
+  updateGo();
+  say(apiMsg, 'Saved. Testing…');
+
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false });
-    cam.srcObject = stream; cam.style.display = 'block';
-    await cam.play();
-    const faceMesh = new FaceMesh({ locateFile:
-      f => 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/' + f });
-    faceMesh.setOptions({ maxNumFaces:1, refineLandmarks:true,
-      minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
-    faceMesh.onResults(onResults);
-    camRunning = true;
-    btnCam.textContent = 'Stop camera';
-    toast.textContent = 'Look at the center of the screen, then press CENTER. Point with your head; hold on a word to choose it.';
-    const loop = async () => {
-      if (!camRunning) return;
-      try { await faceMesh.send({ image: cam }); } catch(e){}
-      requestAnimationFrame(loop);
-    };
-    loop();
+    const res = await fetch(raw, {
+      method:'POST', headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ context:'The morning', n:7 }), signal: ctl.signal });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    const list = Array.isArray(data) ? data : data && data.words;
+    if (!list || !list.length) throw new Error('the response carried no words');
+    list.slice(0,7).forEach(c => {
+      const w = typeof c === 'string' ? c : c && c.w;
+      if (!w) return;
+      const p = typeof c === 'object' && typeof c.p === 'number' ? c.p : null;
+      const el = document.createElement('span');
+      el.textContent = w;
+      if (p !== null){ const i = document.createElement('i'); i.textContent = p.toFixed(2); el.appendChild(i); }
+      apiWords.appendChild(el);
+    });
+    led($('ledApi'), 'on');
+    say(apiMsg, 'Endpoint answered — these are its predictions after “The morning”.', 'ok');
   } catch(e){
-    stopCamera();
-    toast.innerHTML = 'Camera unavailable: ' + (e && e.name ? e.name : 'error') + '.<br>' +
-      'Cameras need a secure origin — open this page over HTTPS or on localhost, and allow the permission prompt.<br>' +
-      'Meanwhile: tap words directly to compose.';
+    led($('ledApi'), 'warn');
+    const why = e && e.name === 'AbortError' ? 'it did not answer within 8 seconds'
+              : (e && e.message) || 'the request failed';
+    say(apiMsg, 'Saved, but the test failed: ' + why + '. Check the URL, that the endpoint is up, ' +
+      'and that it allows this origin with CORS. The composer falls back to its built-in lists ' +
+      'whenever a call fails, so it stays usable either way.', 'bad');
+  } finally {
+    clearTimeout(timer);
   }
 });
 
-document.getElementById('btnCenter').addEventListener('click', () => {
-  if (lastPose) neutral = Object.assign({}, lastPose);
-  const c = bloomCenter();
-  ptr.tx = c.x; ptr.ty = c.y; ptr.x = c.x; ptr.y = c.y;
-  toast.textContent = '';
+$('btnClear').addEventListener('click', () => {
+  apiUrl.value = '';
+  apiWords.innerHTML = '';
+  CFG.del('api');
+  led($('ledApi'), null);
+  updateGo();
+  say(apiMsg, 'Cleared — back to the built-in word lists.');
 });
 
-addEventListener('resize', bloom);
+/* ---------------- launch ---------------- */
+/* `cam=1` tells the composer the permission prompt is already answered, so it
+   can start tracking on arrival instead of asking for another press. */
+function updateGo(){
+  const go = $('btnGo');
+  go.href = camRunning ? 'app/?cam=1' : 'app/';
+  go.textContent = camRunning ? 'Launch — head mode' : 'Open the composer';
+  $('goHint').textContent = camRunning
+    ? 'The camera starts on arrival. Hold the crosshair on a word to commit it.'
+    : 'Touch mode — tap a word to commit it.';
+}
+updateGo();
 
-/* ---------------- go ---------------- */
-renderSentence();
-fetchPredictions();
-toast.innerHTML = 'Tap any word to build the sentence.<br>Start the camera for hands-free head pointing (needs HTTPS or localhost).';
+$('btnReset').addEventListener('click', ev => {
+  ev.preventDefault();
+  ['api','gainH','gainV','eyeAssist','neutral'].forEach(k => CFG.del(k));
+  location.reload();
+});
 </script>
 </body>
 </html>
