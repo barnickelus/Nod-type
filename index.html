@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="OPTOTYPE — a hands-free sentence composer driven by head pose and iris trim.">
+<title>OPTOTYPE — head-pointer composer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wdth,wght@62..125,300..900&display=swap" rel="stylesheet">
+<style>
+  /* Dark exam-room field. Projected-chart aesthetic:
+     field  #0F0F11  darkened room
+     chart  #EDEDE6  projected optotype white
+     red    #FF4054  duochrome red  = aiming
+     green  #35E07A  duochrome green = committing
+     ghost  #70706A  chrome / hints                     */
+  :root{
+    --field:#0F0F11; --chart:#EDEDE6; --red:#FF4054; --grn:#35E07A; --ghost:#70706A;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:var(--field)!important;color:var(--chart);
+    font-family:'Archivo',sans-serif}
+  #field{position:fixed;inset:0;background:var(--field);z-index:0}
+  button{font:inherit;background:none;border:none;cursor:pointer;color:inherit}
+
+  /* ---- composed line ---- */
+  #lineRow{position:fixed;top:0;left:0;right:0;padding:14px 18px 8px;text-align:center;z-index:5;
+    pointer-events:none}
+  #eyebrow{font-size:10px;letter-spacing:.26em;color:var(--ghost);text-transform:uppercase;font-weight:600}
+  #sentence{font-family:'Instrument Serif',serif;font-size:clamp(22px,4.2vw,38px);line-height:1.25;
+    min-height:1.3em;margin-top:4px;color:var(--chart)}
+  #sentence .caret{display:inline-block;width:2px;height:.9em;background:var(--red);
+    vertical-align:-.1em;margin-left:2px;animation:blink 1.1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+
+  /* ---- stage / petals ---- */
+  #stage{position:fixed;inset:0;touch-action:manipulation;z-index:1}
+  .petal{position:absolute;transform:translate(-50%,-50%);text-align:center;user-select:none;
+    -webkit-user-select:none;white-space:nowrap;color:var(--chart);cursor:pointer;
+    font-weight:var(--fw,600);font-size:var(--fs,28px);padding:14px;transition:color .12s}
+  .petal.util{color:var(--ghost);font-size:17px;font-weight:500;letter-spacing:.08em}
+  .petal.hot{color:var(--red)}
+  .petal.committed{color:var(--grn)}
+  .petal .ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    pointer-events:none;opacity:0;transition:opacity .1s}
+  .petal.hot .ring{opacity:1}
+  .ring circle.track{fill:none;stroke:var(--red);stroke-opacity:.25;stroke-width:2.5}
+  .ring circle.fill{fill:none;stroke:var(--grn);stroke-width:2.5;stroke-linecap:round;
+    transform:rotate(-90deg);transform-origin:center}
+
+  /* crosshair: only shown in head-tracking mode */
+  #cross{position:absolute;width:34px;height:34px;transform:translate(-50%,-50%);
+    pointer-events:none;z-index:4;display:none}
+  #cross::before,#cross::after{content:'';position:absolute;background:var(--red)}
+  #cross::before{left:50%;top:0;width:1.5px;height:100%;transform:translateX(-50%)}
+  #cross::after{top:50%;left:0;height:1.5px;width:100%;transform:translateY(-50%)}
+  #cross .dot{position:absolute;left:50%;top:50%;width:5px;height:5px;border-radius:50%;
+    background:var(--red);transform:translate(-50%,-50%)}
+
+  /* ---- bottom strip ---- */
+  #strip{position:fixed;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;align-items:center;
+    gap:10px;padding:10px 14px;font-size:11px;letter-spacing:.1em;text-transform:uppercase;
+    color:var(--ghost);z-index:6;background:linear-gradient(transparent,var(--field) 45%)}
+  #strip button{padding:8px 14px;border:1px solid #3A3A3E;border-radius:2px;letter-spacing:.12em;
+    text-transform:uppercase;font-size:11px;font-weight:600;color:var(--chart)}
+  #strip button:active{background:var(--chart);color:var(--field)}
+  #strip .stat{margin-left:auto;display:flex;gap:12px;align-items:center}
+  .led{display:inline-block;width:7px;height:7px;border-radius:50%;background:#3A3A3E;
+    margin-right:5px;vertical-align:middle}
+  .led.on{background:var(--grn)}
+  label.tog{display:flex;align-items:center;gap:6px;cursor:pointer}
+  input[type=range]{width:78px;accent-color:var(--chart)}
+
+  #cam{position:fixed;right:12px;bottom:56px;width:92px;border-radius:3px;z-index:6;
+    transform:scaleX(-1);opacity:.9;border:1px solid #3A3A3E;display:none}
+
+  #toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font-size:12px;
+    line-height:1.5;letter-spacing:.06em;color:var(--ghost);z-index:7;text-align:center;
+    max-width:82vw;pointer-events:none}
+
+  @media (prefers-reduced-motion:reduce){ #sentence .caret{animation:none} }
+</style>
+</head>
+<body>
+<div id="field"></div>
+
+<div id="lineRow">
+  <div id="eyebrow">Tap a word — or start the camera and point with your head</div>
+  <div id="sentence"><span class="caret"></span></div>
+</div>
+
+<div id="stage"></div>
+<div id="toast"></div>
+<video id="cam" playsinline muted></video>
+
+<div id="strip">
+  <button id="btnCam">Start camera</button>
+  <button id="btnCenter">Center</button>
+  <label class="tog">H <input id="gainH" type="range" min="2" max="14" step="0.5" value="7"></label>
+  <label class="tog">V <input id="gainV" type="range" min="2" max="14" step="0.5" value="9"></label>
+  <label class="tog"><input id="eyeAssist" type="checkbox" checked> Eye assist</label>
+  <div class="stat">
+    <span><span class="led" id="ledFace"></span>Face</span>
+    <span><span class="led" id="ledAI"></span>Predict</span>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js"></script>
+<script>
+"use strict";
+/* =====================================================================
+   OPTOTYPE COMPOSER v2
+   Two input modes, explicit:
+   - TOUCH (default): tap a petal to commit. No dwell, no crosshair.
+   - HEAD  (camera on + face found): crosshair pointer, dwell to commit.
+     Head pose = coarse pointer, iris offset = low-gain fine trim.
+   Petal size + variable font weight encode prediction probability.
+   ===================================================================== */
+
+const stage = document.getElementById('stage');
+const sentenceEl = document.getElementById('sentence');
+const toast = document.getElementById('toast');
+
+const DWELL_MS = 700;
+const REARM_MS = 500;
+const HIT_R = 70;
+
+/* Word predictions come from an endpoint you control. A browser cannot call
+   the Anthropic API directly — the key would be public and the request is
+   blocked by CORS — so point this at a small server-side proxy that holds the
+   key. See README.md for a worked example. Configure it either way:
+     ?api=https://your-proxy.example/predict     (query string, sticky)
+     window.OPTOTYPE_PREDICT_URL = '...'         (inline script before this one)
+   With nothing configured the composer runs on its built-in word lists. */
+const PREDICT_URL = (() => {
+  try {
+    const q = new URLSearchParams(location.search).get('api');
+    if (q !== null) {
+      q ? localStorage.setItem('optotype.api', q) : localStorage.removeItem('optotype.api');
+    }
+    return window.OPTOTYPE_PREDICT_URL || localStorage.getItem('optotype.api') || null;
+  } catch (e) {
+    return window.OPTOTYPE_PREDICT_URL || null;
+  }
+})();
+
+let words = [];
+let candidates = [];
+let petals = [];
+let lastCommitAt = 0;
+let fetchSeq = 0;
+let headMode = false;        // true only while camera running AND face tracked
+
+/* ---------------- geometry ---------------- */
+function bloomCenter(){
+  const topSafe = 96, botSafe = 120;
+  return { x: innerWidth/2, y: topSafe + (innerHeight - topSafe - botSafe)/2 };
+}
+function bloomRadius(){
+  const c = bloomCenter();
+  const rx = innerWidth/2 - 84;
+  const ry = Math.min(c.y - 96, innerHeight - 130 - c.y) - 10;
+  return Math.max(90, Math.min(rx, ry, Math.min(innerWidth, innerHeight)*0.34));
+}
+
+/* ---------------- pointer ---------------- */
+const ptr = { x: innerWidth/2, y: innerHeight/2, tx: innerWidth/2, ty: innerHeight/2 };
+const cross = document.createElement('div');
+cross.id = 'cross';
+cross.innerHTML = '<div class="dot"></div>';
+stage.appendChild(cross);
+
+/* ---------------- sentence ---------------- */
+function renderSentence(){
+  sentenceEl.textContent = words.join(' ') + (words.length ? ' ' : '');
+  const caret = document.createElement('span');
+  caret.className = 'caret';
+  sentenceEl.appendChild(caret);
+}
+
+/* ---------------- petals ---------------- */
+const SLOTS = 8;
+function slotAngle(i){ return -Math.PI/2 + i * (2*Math.PI/SLOTS); }
+const RANK_TO_SLOT = [0, 7, 1, 6, 2, 5, 3];
+
+function clearPetals(){ petals.forEach(p => p.el.remove()); petals = []; }
+
+function ringSVG(r){
+  const c = (2*Math.PI*r).toFixed(1);
+  return '<svg class="ring" width="'+(r*2+8)+'" height="'+(r*2+8)+'">' +
+    '<circle class="track" cx="'+(r+4)+'" cy="'+(r+4)+'" r="'+r+'"/>' +
+    '<circle class="fill" cx="'+(r+4)+'" cy="'+(r+4)+'" r="'+r+'" ' +
+    'stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'"/></svg>';
+}
+
+function addPetal(text, angle, radius, opts){
+  opts = opts || {};
+  const c = bloomCenter();
+  const cx = c.x + Math.cos(angle)*radius;
+  const cy = c.y + Math.sin(angle)*radius * 0.88;
+  const el = document.createElement('div');
+  el.className = 'petal' + (opts.util ? ' util' : '');
+  el.style.setProperty('--fs', (opts.size||28) + 'px');
+  el.style.setProperty('--fw', opts.weight||600);
+  el.style.left = cx + 'px';
+  el.style.top  = cy + 'px';
+  const rr = Math.max(36, (opts.size||28) * 1.15);
+  el.innerHTML = ringSVG(rr) + '<span>' + text + '</span>';
+  el.addEventListener('pointerdown', ev => {         // TAP = commit (touch mode)
+    ev.preventDefault();
+    flashCommit(el);
+    opts.action && opts.action();
+  });
+  stage.appendChild(el);
+  petals.push({ el, x: cx, y: cy, action: opts.action, dwell: 0,
+    ringFill: el.querySelector('.fill'), ringC: 2*Math.PI*rr });
+}
+
+function flashCommit(el){ el.classList.remove('hot'); el.classList.add('committed'); }
+
+function bloom(){
+  clearPetals();
+  const R = bloomRadius();
+  const maxP = (candidates[0] && candidates[0].p) || 1;
+  candidates.slice(0, 7).forEach((cd, i) => {
+    const t = Math.min(1, cd.p / maxP);
+    addPetal(cd.w, slotAngle(RANK_TO_SLOT[i]), R, {
+      size: Math.round(20 + t*22),
+      weight: Math.round(400 + t*500),
+      action: () => commitWord(cd.w)
+    });
+  });
+  addPetal('&#9003; undo', slotAngle(4.55), R*1.04, { util:true, action: undoWord });
+  addPetal('. stop', slotAngle(3.45), R*1.04, { util:true, action: endSentence });
+}
+
+/* ---------------- commit ---------------- */
+function commitWord(w){ words.push(w); afterCommit(); }
+function undoWord(){ words.pop(); afterCommit(); }
+function endSentence(){
+  if (words.length) words[words.length-1] += '.';
+  afterCommit(true);
+}
+function afterCommit(fresh){
+  lastCommitAt = performance.now();
+  renderSentence();
+  fetchPredictions(fresh);
+}
+
+/* ---------------- predictions ---------------- */
+const ledAI = document.getElementById('ledAI');
+
+/* Offline vocabulary. Small, deliberately generic, and good enough that the
+   composer is fully usable with no endpoint configured at all. */
+const FALLBACK_START = ['The','I','A','When','It','She','We'];
+const FALLBACK_NEXT  = ['light','morning','painting','was','and','over','the'];
+const FALLBACK_BIGRAM = {
+  the:    ['light','morning','room','window','door','water','edge'],
+  i:      ['was','have','think','remember','want','can','never'],
+  a:      ['little','moment','long','few','single','quiet','small'],
+  it:     ['was','felt','seemed','looked','is','had','never'],
+  we:     ['were','walked','stayed','never','had','should','could'],
+  she:    ['was','looked','said','turned','had','never','moved'],
+  when:   ['the','I','we','it','you','she','everything'],
+  was:    ['still','already','not','a','the','never','almost'],
+  and:    ['the','then','I','it','we','she','everything'],
+  of:     ['the','a','course','it','them','light','water'],
+  in:     ['the','a','front','which','time','that','my'],
+  to:     ['the','be','a','me','say','keep','find'],
+  is:     ['a','the','not','still','always','never','what']
+};
+
+function fallbackFor(context){
+  if (!context) return FALLBACK_START;
+  const last = context.split(/\s+/).pop().toLowerCase().replace(/[^a-z']/g,'');
+  return FALLBACK_BIGRAM[last] || FALLBACK_NEXT;
+}
+function rank(list){ return list.slice(0,7).map((w,i) => ({ w, p:(7-i)/28 })); }
+
+async function fetchPredictions(fresh){
+  const seq = ++fetchSeq;
+  const context = fresh ? '' : words.join(' ');
+
+  candidates = rank(fallbackFor(context));
+  bloom();
+
+  if (!PREDICT_URL){ ledAI.classList.remove('on'); return; }
+
+  try {
+    const res = await fetch(PREDICT_URL, {
+      method:'POST',
+      headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ context, n: 7 })
+    });
+    if (!res.ok) throw new Error('predict ' + res.status);
+    const data = await res.json();
+    if (seq !== fetchSeq) return;                    // a newer request won
+    const list = Array.isArray(data) ? data : data.words;
+    if (list && list.length){
+      candidates = list.slice(0,7).map((c,i) =>
+        typeof c === 'string' ? { w:c, p:(7-i)/28 } : { w:c.w, p:c.p });
+      bloom();
+      ledAI.classList.add('on');
+    }
+  } catch(e){
+    if (seq === fetchSeq) ledAI.classList.remove('on');
+  }
+}
+
+/* ---------------- dwell engine (HEAD MODE ONLY) ---------------- */
+let lastT = performance.now();
+function tick(t){
+  const dt = Math.min(50, t - lastT); lastT = t;
+
+  if (headMode){
+    const k = 1 - Math.pow(0.0015, dt/1000);
+    ptr.x += (ptr.tx - ptr.x) * k;
+    ptr.y += (ptr.ty - ptr.y) * k;
+    cross.style.display = 'block';
+    cross.style.left = ptr.x + 'px';
+    cross.style.top  = ptr.y + 'px';
+
+    const armed = (t - lastCommitAt) > REARM_MS;
+    let hot = null, hotD = 1e9;
+    for (const p of petals){
+      const d = Math.hypot(ptr.x - p.x, ptr.y - p.y);
+      if (d < HIT_R && d < hotD){ hot = p; hotD = d; }
+    }
+    for (const p of petals){
+      if (p === hot && armed){
+        p.dwell += dt;
+        p.el.classList.add('hot');
+        const f = Math.min(1, p.dwell / DWELL_MS);
+        p.ringFill.style.strokeDashoffset = p.ringC * (1 - f);
+        if (f >= 1){ flashCommit(p.el); p.dwell = 0; p.action && p.action(); break; }
+      } else {
+        p.dwell = Math.max(0, p.dwell - dt*2);
+        p.el.classList.remove('hot');
+        p.ringFill.style.strokeDashoffset =
+          p.ringC * (1 - Math.min(1, p.dwell/DWELL_MS));
+      }
+    }
+  } else {
+    cross.style.display = 'none';
+  }
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+
+/* ---------------- FaceMesh: head pose + iris trim ---------------- */
+const cam = document.getElementById('cam');
+const ledFace = document.getElementById('ledFace');
+const gainH = document.getElementById('gainH');
+const gainV = document.getElementById('gainV');
+const eyeAssist = document.getElementById('eyeAssist');
+const btnCam = document.getElementById('btnCam');
+
+let neutral = null, lastPose = null, camRunning = false;
+
+function poseFromLandmarks(lm){
+  const L = lm[33], R = lm[263], nose = lm[1], chin = lm[152];
+  const eyeMidX = (L.x + R.x)/2, eyeMidY = (L.y + R.y)/2;
+  const iod = Math.hypot(R.x - L.x, R.y - L.y) || 1e-6;
+  const yaw   = (nose.x - eyeMidX) / iod;
+  const pitch = (nose.y - eyeMidY) / ((chin.y - eyeMidY) || 1e-6);
+  let ix = 0, iy = 0;
+  if (lm[468] && lm[473]){
+    const lIn = lm[133], lOut = lm[33], rIn = lm[362], rOut = lm[263];
+    const li = lm[468], ri = lm[473];
+    const lw = (lOut.x - lIn.x) || 1e-6, rw = (rOut.x - rIn.x) || 1e-6;
+    ix = (((li.x - lIn.x)/lw - 0.5) + ((ri.x - rIn.x)/rw - 0.5)) / 2;
+    const lTop = lm[159], lBot = lm[145], rTop = lm[386], rBot = lm[374];
+    const lh = (lBot.y - lTop.y) || 1e-6, rh = (rBot.y - rTop.y) || 1e-6;
+    iy = (((li.y - lTop.y)/lh - 0.5) + ((ri.y - rTop.y)/rh - 0.5)) / 2;
+  }
+  return { yaw, pitch, ix, iy };
+}
+
+function onResults(res){
+  const faces = res.multiFaceLandmarks;
+  if (!faces || !faces.length){
+    ledFace.classList.remove('on'); headMode = false; return;
+  }
+  ledFace.classList.add('on');
+  headMode = true;
+  lastPose = poseFromLandmarks(faces[0]);
+  if (!neutral) neutral = Object.assign({}, lastPose);
+
+  const gH = parseFloat(gainH.value), gV = parseFloat(gainV.value);
+  let dx = -(lastPose.yaw   - neutral.yaw)   * gH;
+  let dy =  (lastPose.pitch - neutral.pitch) * gV * 1.6;
+  if (eyeAssist.checked){
+    dx += -(lastPose.ix - neutral.ix) * gH * 0.35;
+    dy +=  (lastPose.iy - neutral.iy) * gV * 0.5;
+  }
+  const c = bloomCenter();
+  ptr.tx = Math.max(10, Math.min(innerWidth-10,  c.x + dx * innerWidth  * 0.5));
+  ptr.ty = Math.max(10, Math.min(innerHeight-10, c.y + dy * innerHeight * 0.5));
+}
+
+function stopCamera(){
+  camRunning = false;
+  headMode = false;
+  ledFace.classList.remove('on');
+  const s = cam.srcObject;
+  if (s) s.getTracks().forEach(t => t.stop());
+  cam.srcObject = null;
+  cam.style.display = 'none';
+  btnCam.textContent = 'Start camera';
+  toast.textContent = '';
+}
+
+btnCam.addEventListener('click', async () => {
+  if (camRunning){ stopCamera(); return; }
+  if (typeof FaceMesh === 'undefined'){
+    toast.textContent = 'Face tracking library did not load — check the network, then reload.';
+    return;
+  }
+  toast.textContent = 'Requesting camera…';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video:{ facingMode:'user', width:{ideal:640}, height:{ideal:480} }, audio:false });
+    cam.srcObject = stream; cam.style.display = 'block';
+    await cam.play();
+    const faceMesh = new FaceMesh({ locateFile:
+      f => 'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/' + f });
+    faceMesh.setOptions({ maxNumFaces:1, refineLandmarks:true,
+      minDetectionConfidence:0.5, minTrackingConfidence:0.5 });
+    faceMesh.onResults(onResults);
+    camRunning = true;
+    btnCam.textContent = 'Stop camera';
+    toast.textContent = 'Look at the center of the screen, then press CENTER. Point with your head; hold on a word to choose it.';
+    const loop = async () => {
+      if (!camRunning) return;
+      try { await faceMesh.send({ image: cam }); } catch(e){}
+      requestAnimationFrame(loop);
+    };
+    loop();
+  } catch(e){
+    stopCamera();
+    toast.innerHTML = 'Camera unavailable: ' + (e && e.name ? e.name : 'error') + '.<br>' +
+      'Cameras need a secure origin — open this page over HTTPS or on localhost, and allow the permission prompt.<br>' +
+      'Meanwhile: tap words directly to compose.';
+  }
+});
+
+document.getElementById('btnCenter').addEventListener('click', () => {
+  if (lastPose) neutral = Object.assign({}, lastPose);
+  const c = bloomCenter();
+  ptr.tx = c.x; ptr.ty = c.y; ptr.x = c.x; ptr.y = c.y;
+  toast.textContent = '';
+});
+
+addEventListener('resize', bloom);
+
+/* ---------------- go ---------------- */
+renderSentence();
+fetchPredictions();
+toast.innerHTML = 'Tap any word to build the sentence.<br>Start the camera for hands-free head pointing (needs HTTPS or localhost).';
+</script>
+</body>
+</html>

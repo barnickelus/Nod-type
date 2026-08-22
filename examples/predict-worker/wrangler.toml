@@ -1,0 +1,12 @@
+name = "optotype-predict"
+main = "src/index.js"
+compatibility_date = "2026-08-22"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+# Lock this down to your Pages origin once deployed, e.g.
+# ALLOWED_ORIGIN = "https://barnickelus.github.io"
+ALLOWED_ORIGIN = "*"
+
+# ANTHROPIC_API_KEY is a secret, not a var:
+#   npx wrangler secret put ANTHROPIC_API_KEY
