@@ -88,9 +88,14 @@ Below the field sits a five-key bar, each key a full-height region of its own:
 | Key | Action |
 |---|---|
 | **⌫ undo** | remove the last word |
-| **◂** / **▸** | page through more predictions, five at a time |
+| **◂** | back a page of predictions |
 | **space** | commit the biggest word currently shown — the "just take the obvious one" key |
-| **. stop** | end the sentence with a period and start the next |
+| **more ▸** | your word isn't here: page forward, and past the last page fetch genuinely *new* words (the endpoint is told which to avoid; offline, a spare pool fills in) |
+| **. stop** | end the sentence and start the next — it watches the sentence's form and becomes **? stop** when you're asking a question ("What…", "Can…", "How…"), ending it with a question mark instead |
+
+In the centre dead spot a small compass names the likeliest word and points at
+its wedge (**↑ light · 1/3**), with the page count beside it — so the eye knows
+where to go before reading the bloom, and knows when more pages exist.
 
 ---
 
@@ -160,7 +165,11 @@ npx wrangler deploy
 
 It calls the Messages API with `claude-opus-5` at low effort (this fires on every
 committed word, so latency is the experience) and a JSON schema so the response
-needs no parsing guesswork. Set `ALLOWED_ORIGIN` in `wrangler.toml` to your Pages
+needs no parsing guesswork. The prompt makes it attend to sentence form — a
+question ("What is…", "Can you…") continues with question word order — and the
+more-key sends the words already offered so fresh requests never repeat them.
+Without an endpoint the composer runs on a small built-in bigram table: usable,
+but generic — the endpoint is what makes prediction genuinely contextual. Set `ALLOWED_ORIGIN` in `wrangler.toml` to your Pages
 origin before using it for anything real — the default `*` lets any site spend
 your tokens.
 

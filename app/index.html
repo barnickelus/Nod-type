@@ -67,7 +67,15 @@
     white-space:nowrap;overflow:hidden;padding:0 4px;
     user-select:none;-webkit-user-select:none;
     transition:background .1s,color .1s,border-color .1s}
-  .zone[data-act=prev],.zone[data-act=next]{flex:.7;font-size:17px}
+  .zone[data-act=prev]{flex:.7;font-size:17px}
+  .zone[data-act=next]{flex:1.1}
+
+  /* compass: names the likeliest word and points at its wedge */
+  #hint{position:absolute;transform:translate(-50%,-50%);z-index:3;pointer-events:none;
+    text-align:center;font-size:12px;letter-spacing:.16em;text-transform:uppercase;
+    font-weight:600;color:var(--ghost);line-height:1.7}
+  #hint b{color:var(--chart);font-weight:600}
+  #hint .pg{display:block;font-size:10px;letter-spacing:.2em;color:#4A4A4E}
   .zone.wide{flex:2.4;font-size:16px;letter-spacing:.16em}
   @media (max-width:480px){ .zone{font-size:11px} .zone.wide{font-size:14px} }
   .zone.hot{color:var(--red);border-color:var(--red);background:rgba(255,64,84,.08)}
@@ -125,11 +133,11 @@
 <div id="stage"></div>
 
 <div id="bar">
-  <div class="zone" data-act="undo">&#9003; undo</div>
-  <div class="zone" data-act="prev">&#9666;</div>
-  <div class="zone wide" data-act="space">space</div>
-  <div class="zone" data-act="next">&#9656;</div>
-  <div class="zone" data-act="stop">. stop</div>
+  <div class="zone" data-act="undo"><span class="zl">&#9003; undo</span></div>
+  <div class="zone" data-act="prev"><span class="zl">&#9666;</span></div>
+  <div class="zone wide" data-act="space"><span class="zl">space</span></div>
+  <div class="zone" data-act="next"><span class="zl">more &#9656;</span></div>
+  <div class="zone" data-act="stop"><span class="zl">. stop</span></div>
 </div>
 
 <div id="toast"></div>
@@ -247,6 +255,8 @@ function renderSentence(){
   const caret = document.createElement('span');
   caret.className = 'caret';
   sentenceEl.appendChild(caret);
+  const zl = document.querySelector('.zone[data-act=stop] .zl');
+  if (zl) zl.textContent = isQuestion() ? '? stop' : '. stop';
 }
 
 /* ---------------- targets: word sectors + bar zones ---------------- */
@@ -259,6 +269,12 @@ const svgNS = 'http://www.w3.org/2000/svg';
 const sectors = document.createElementNS(svgNS, 'svg');
 sectors.id = 'sectors';
 stage.insertBefore(sectors, cross);
+
+/* Compass hint in the centre dead spot: names the likeliest word and points
+   at its wedge, so the eye knows where to go before reading the bloom. */
+const hint = document.createElement('div');
+hint.id = 'hint';
+stage.appendChild(hint);
 
 const DEAD_R = 36;
 
@@ -386,13 +402,43 @@ function bloom(){
         return y >= barTop && x >= r.left - (m||0) && x <= r.right + (m||0);
       } });
   }
+
+  hint.style.left = c.x + 'px';
+  hint.style.top  = c.y + 'px';
+  if (shown[0]){
+    const pages = pageCount();
+    hint.innerHTML = '&#8593; <b></b>' +
+      (pages > 1 ? '<span class="pg">' + (page+1) + ' / ' + pages + '</span>' : '');
+    hint.querySelector('b').textContent = shown[0].w;
+  } else {
+    hint.innerHTML = '';
+  }
+}
+
+/* ---------------- question awareness ---------------- */
+/* The sentence in progress is everything after the last terminator. If it
+   opens with a wh-word or an inverted auxiliary, it's a question: the stop
+   key relabels itself "? stop" and ends it with a question mark. */
+const Q_WORDS = new Set(['what','where','when','who','whom','whose','why','how','which',
+  'do','does','did','is','are','was','were','will','would','can','could','should',
+  'shall','am','may','might']);
+
+function sentenceInProgress(){
+  for (let i = words.length - 1; i >= 0; i--){
+    if (/[.!?]$/.test(words[i])) return words.slice(i + 1);
+  }
+  return words;
+}
+function isQuestion(){
+  const s = sentenceInProgress();
+  return s.length > 0 && Q_WORDS.has(s[0].toLowerCase().replace(/[^a-z']/g, ''));
 }
 
 /* ---------------- commit ---------------- */
 function commitWord(w){ words.push(w); afterCommit(); }
 function undoWord(){ words.pop(); afterCommit(); }
 function endSentence(){
-  if (words.length) words[words.length-1] += '.';
+  if (words.length) words[words.length-1] += isQuestion() ? '?' : '.';
   afterCommit(true);
 }
 /* space = take the best word on offer: commits the largest word currently
@@ -401,10 +447,16 @@ function commitTop(){
   const top = candAll[page*WORDS_SHOWN] || candAll[0];
   if (top) commitWord(top.w);
 }
-/* ◂ ▸ page through the ranked list, five at a time, wrapping. */
 function pageCount(){ return Math.max(1, Math.ceil(candAll.length / WORDS_SHOWN)); }
 function prevPage(){ page = (page - 1 + pageCount()) % pageCount(); lastCommitAt = performance.now(); bloom(); }
-function nextPage(){ page = (page + 1) % pageCount(); lastCommitAt = performance.now(); bloom(); }
+/* more ▸ : page forward through what's fetched; past the end, pull genuinely
+   NEW words (the endpoint is told which to avoid; offline, a spare pool
+   fills in), so "my word isn't here" always has somewhere to go. */
+function nextPage(){
+  lastCommitAt = performance.now();
+  if ((page + 1) * WORDS_SHOWN >= candAll.length) fetchMore();
+  else { page++; bloom(); }
+}
 function afterCommit(fresh){
   lastCommitAt = performance.now();
   renderSentence();
@@ -415,24 +467,46 @@ function afterCommit(fresh){
 const ledAI = document.getElementById('ledAI');
 
 /* Offline vocabulary. Small, deliberately generic, and good enough that the
-   composer is fully usable with no endpoint configured at all. */
-const FALLBACK_START = ['The','I','A','When','It','She','We'];
-const FALLBACK_NEXT  = ['light','morning','painting','was','and','over','the'];
+   composer is fully usable with no endpoint configured at all. Real,
+   context-aware prediction needs the endpoint — see README. */
+const FALLBACK_START = ['The','I','What','It','How','A','We','Can','When','Do','She','Why'];
+const FALLBACK_NEXT  = ['the','was','and','to','is','my','not','a','you','it'];
 const FALLBACK_BIGRAM = {
   the:    ['light','morning','room','window','door','water','edge'],
-  i:      ['was','have','think','remember','want','can','never'],
+  i:      ['was','have','think','remember','want','need','can'],
   a:      ['little','moment','long','few','single','quiet','small'],
   it:     ['was','felt','seemed','looked','is','had','never'],
   we:     ['were','walked','stayed','never','had','should','could'],
   she:    ['was','looked','said','turned','had','never','moved'],
-  when:   ['the','I','we','it','you','she','everything'],
+  when:   ['the','I','we','it','you','she','will'],
   was:    ['still','already','not','a','the','never','almost'],
   and:    ['the','then','I','it','we','she','everything'],
   of:     ['the','a','course','it','them','light','water'],
   in:     ['the','a','front','which','time','that','my'],
   to:     ['the','be','a','me','say','keep','find'],
-  is:     ['a','the','not','still','always','never','what']
+  is:     ['it','the','a','there','not','this','that'],
+  what:   ['is','are','do','did','time','about','if'],
+  how:    ['do','are','is','did','long','much','many'],
+  why:    ['do','is','are','did','not','would','can'],
+  where:  ['is','are','did','do','the','can','were'],
+  who:    ['is','was','are','did','will','can'],
+  can:    ['you','we','I','it','they','someone'],
+  could:  ['you','we','it','I','they','this'],
+  would:  ['you','it','that','we','they','this'],
+  will:   ['you','it','we','they','this','the'],
+  do:     ['you','we','they','I','not','this'],
+  did:    ['you','we','they','it','the','anyone'],
+  are:    ['you','we','they','there','the','those'],
+  you:    ['want','think','know','have','see','feel','need'],
+  not:    ['the','a','sure','yet','now','really'],
+  my:     ['head','hands','eyes','room','day','own']
 };
+
+/* Spare words for the more-key once the ranked list runs dry offline. */
+const EXTRA_POOL = ['but','so','then','that','with','for','on','at','be','have','know',
+  'see','feel','want','need','like','good','time','day','night','home','here','there',
+  'now','just','very','really','never','always','still','about','because','if','one',
+  'all','more','again','something','nothing','people','things'];
 
 function fallbackFor(context){
   if (!context) return FALLBACK_START;
@@ -472,6 +546,59 @@ async function fetchPredictions(fresh){
   } catch(e){
     if (seq === fetchSeq) ledAI.classList.remove('on');
   }
+}
+
+/* The more-key past the last page: append words not yet offered. The endpoint
+   is sent the current list to avoid repeating; offline, the spare pool fills
+   in. A commit mid-flight invalidates the request (fetchSeq moves on). */
+let fetchingMore = false;
+async function fetchMore(){
+  if (fetchingMore) return;
+  fetchingMore = true;
+  const seq = fetchSeq;
+  const have = new Set(candAll.map(c => c.w.toLowerCase()));
+
+  /* Land on the page where the fresh words begin — they may back-fill a
+     partial tail page, and skipping past them would hide them forever. */
+  const landOnFresh = prevLen => { page = Math.floor(prevLen / WORDS_SHOWN); bloom(); };
+
+  const appendLocal = () => {
+    const fresh = EXTRA_POOL.filter(w => !have.has(w.toLowerCase())).slice(0, WORDS_SHOWN);
+    if (fresh.length){
+      const prevLen = candAll.length;
+      const floor = prevLen ? candAll[prevLen-1].p : 0.1;
+      fresh.forEach((w, i) => candAll.push({ w, p: Math.max(0.005, floor*0.9 - i*0.002) }));
+      landOnFresh(prevLen);
+    } else {
+      page = 0;                                      // truly out of words: wrap
+      bloom();
+    }
+  };
+
+  if (!PREDICT_URL){ appendLocal(); fetchingMore = false; return; }
+  try {
+    const res = await fetch(PREDICT_URL, {
+      method:'POST', headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ context: words.join(' '), n: WORDS_SHOWN,
+                             exclude: candAll.map(c => c.w) })
+    });
+    if (!res.ok) throw new Error('predict ' + res.status);
+    const data = await res.json();
+    if (seq !== fetchSeq){ fetchingMore = false; return; }
+    const list = (Array.isArray(data) ? data : data.words) || [];
+    const fresh = list
+      .map(c => typeof c === 'string' ? { w:c, p:0.02 } : { w:c.w, p:c.p })
+      .filter(c => c.w && !have.has(c.w.toLowerCase()))
+      .slice(0, WORDS_SHOWN);
+    if (fresh.length){
+      const prevLen = candAll.length;
+      candAll.push(...fresh);
+      landOnFresh(prevLen);
+    } else appendLocal();
+  } catch(e){
+    if (seq === fetchSeq) appendLocal();
+  }
+  fetchingMore = false;
 }
 
 /* ---------------- selection engine (HEAD MODE ONLY) ---------------- */
