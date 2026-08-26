@@ -70,12 +70,26 @@
   .zone[data-act=prev]{flex:.7;font-size:17px}
   .zone[data-act=next]{flex:1.1}
 
-  /* compass: names the likeliest word and points at its wedge */
-  #hint{position:absolute;transform:translate(-50%,-50%);z-index:3;pointer-events:none;
-    text-align:center;font-size:12px;letter-spacing:.16em;text-transform:uppercase;
-    font-weight:600;color:var(--ghost);line-height:1.7}
+  /* ---- centre pad: draw or type a letter to root the predictions ---- */
+  #pad{position:absolute;width:136px;height:136px;transform:translate(-50%,-50%);z-index:3;
+    border:1px solid #2A2A2E;border-radius:50%;background:rgba(15,15,17,.65);
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;
+    transition:border-color .15s}
+  #pad.inking{border-color:var(--red)}
+  #pad.reco #padPre{color:var(--grn)}
+  #padPre{font-family:'Instrument Serif',serif;font-size:36px;line-height:1;
+    color:var(--chart);letter-spacing:.06em;transition:color .15s}
+  #padPre:empty{display:none}
+  #padCap{font-size:8.5px;letter-spacing:.18em;text-transform:uppercase;color:#4A4A4E;
+    max-width:110px;text-align:center;line-height:1.6}
+  #hint{pointer-events:none;text-align:center;font-size:12px;letter-spacing:.16em;
+    text-transform:uppercase;font-weight:600;color:var(--ghost);line-height:1.6}
   #hint b{color:var(--chart);font-weight:600}
   #hint .pg{display:block;font-size:10px;letter-spacing:.2em;color:#4A4A4E}
+  #ink{position:absolute;inset:0;z-index:4;pointer-events:none}
+  #ink polyline{fill:none;stroke:var(--red);stroke-width:3;stroke-linecap:round;
+    stroke-linejoin:round;opacity:.9}
   .zone.wide{flex:2.4;font-size:16px;letter-spacing:.16em}
   @media (max-width:480px){ .zone{font-size:11px} .zone.wide{font-size:14px} }
   .zone.hot{color:var(--red);border-color:var(--red);background:rgba(255,64,84,.08)}
@@ -212,6 +226,7 @@ const PREDICT_URL = (() => {
 let words = [];
 let candAll = [];            // full ranked prediction list; the bar pages through it
 let page = 0;
+let prefix = '';             // typed/drawn letter root: predictions must start with it
 let targets = [];            // everything selectable: word sectors + bar zones
 let lastCommitAt = 0;
 let fetchSeq = 0;
@@ -270,13 +285,22 @@ const sectors = document.createElementNS(svgNS, 'svg');
 sectors.id = 'sectors';
 stage.insertBefore(sectors, cross);
 
-/* Compass hint in the centre dead spot: names the likeliest word and points
-   at its wedge, so the eye knows where to go before reading the bloom. */
-const hint = document.createElement('div');
-hint.id = 'hint';
-stage.appendChild(hint);
+/* Centre pad: a neutral rest spot that is also the letter root. Type on a
+   keyboard or draw a block capital on the pad and predictions narrow to
+   words starting with those letters. Also carries the compass hint naming
+   the likeliest word. */
+const pad = document.createElement('div');
+pad.id = 'pad';
+pad.innerHTML = '<div id="padPre"></div><div id="hint"></div><div id="padCap"></div>';
+stage.appendChild(pad);
+const padPre = pad.querySelector('#padPre');
+const hint = pad.querySelector('#hint');
+const padCap = pad.querySelector('#padCap');
+const ink = document.createElementNS(svgNS, 'svg');
+ink.id = 'ink';
+stage.appendChild(ink);
 
-const DEAD_R = 36;
+const DEAD_R = 74;           // the pad's territory — head pointer selects nothing here
 
 /* Wedges in rank order, matching the label ring: top, upper-left,
    upper-right, left (wrapping through down-left), right (down-right).
@@ -403,16 +427,204 @@ function bloom(){
       } });
   }
 
-  hint.style.left = c.x + 'px';
-  hint.style.top  = c.y + 'px';
-  if (shown[0]){
+  pad.style.left = c.x + 'px';
+  pad.style.top  = c.y + 'px';
+  ink.setAttribute('width', innerWidth);
+  ink.setAttribute('height', Math.max(0, barTop));
+  padRender(shown);
+}
+
+function padRender(shown){
+  padPre.textContent = prefix.toUpperCase();
+  if (shown && shown[0]){
     const pages = pageCount();
     hint.innerHTML = '&#8593; <b></b>' +
       (pages > 1 ? '<span class="pg">' + (page+1) + ' / ' + pages + '</span>' : '');
     hint.querySelector('b').textContent = shown[0].w;
   } else {
-    hint.innerHTML = '';
+    hint.innerHTML = prefix ? '<span class="pg">no matches</span>' : '';
   }
+  padCap.textContent = prefix
+    ? 'more letters narrow · ⌫ removes'
+    : 'draw or type a letter';
+}
+
+/* ---------------- letter root input ---------------- */
+function setPrefix(s){
+  prefix = s;
+  fetchPredictions();
+}
+
+/* Physical keyboard, no focus needed: letters build the root, backspace peels
+   it, escape clears it. */
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (/^[a-zA-Z]$/.test(e.key)){
+    setPrefix((prefix + e.key.toLowerCase()).slice(0, 3));
+    e.preventDefault();
+  } else if (e.key === 'Backspace' && prefix){
+    setPrefix(prefix.slice(0, -1));
+    e.preventDefault();
+  } else if (e.key === 'Escape' && prefix){
+    setPrefix('');
+  }
+});
+
+/* Drawing: strokes on the pad (they may spill past its edge — pointer capture
+   keeps them). A pause of 650ms ends the letter, so multi-stroke capitals
+   like E, H or X arrive whole before recognition. */
+let drawStrokes = [], curStroke = null, curLine = null, strokeTimer = null;
+
+pad.addEventListener('pointerdown', ev => {
+  ev.preventDefault();
+  ev.stopPropagation();
+  clearTimeout(strokeTimer);
+  pad.setPointerCapture(ev.pointerId);
+  pad.classList.add('inking');
+  curStroke = [{ x: ev.clientX, y: ev.clientY }];
+  curLine = document.createElementNS(svgNS, 'polyline');
+  ink.appendChild(curLine);
+});
+pad.addEventListener('pointermove', ev => {
+  if (!curStroke) return;
+  curStroke.push({ x: ev.clientX, y: ev.clientY });
+  curLine.setAttribute('points', curStroke.map(p => p.x + ',' + p.y).join(' '));
+});
+function endStroke(){
+  if (!curStroke) return;
+  if (curStroke.length > 3) drawStrokes.push(curStroke);
+  else if (curLine) curLine.remove();                // a bare tap is not a stroke
+  curStroke = null; curLine = null;
+  pad.classList.remove('inking');
+  if (drawStrokes.length) strokeTimer = setTimeout(finishLetter, 650);
+}
+pad.addEventListener('pointerup', endStroke);
+pad.addEventListener('pointercancel', endStroke);
+
+function finishLetter(){
+  const letter = ppRecognize(drawStrokes);
+  drawStrokes = [];
+  ink.innerHTML = '';
+  if (letter){
+    setPrefix((prefix + letter).slice(0, 3));
+    pad.classList.add('reco');
+    setTimeout(() => pad.classList.remove('reco'), 450);
+  }
+}
+
+/* ---------------- $P point-cloud recognizer ---------------- */
+/* Vatavu, Anthony & Wobbrock's $P: stroke-order and direction invariant, so a
+   block capital drawn any way a hand naturally draws it still matches. The
+   templates are coarse polylines of A-Z; resampling smooths them out. */
+const PP_N = 32;
+
+function ppResample(strokes){
+  const pts = [];
+  strokes.forEach((s, id) => s.forEach(p => pts.push({ x: p.x, y: p.y, id })));
+  let L = 0;
+  for (let i = 1; i < pts.length; i++)
+    if (pts[i].id === pts[i-1].id)
+      L += Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
+  if (!L) return null;
+  const I = L / (PP_N - 1);
+  const out = [{ x: pts[0].x, y: pts[0].y }];
+  let D = 0;
+  for (let i = 1; i < pts.length; i++){
+    if (pts[i].id !== pts[i-1].id) continue;
+    const d = Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
+    if (D + d >= I && d > 0){
+      const t = (I - D) / d;
+      const q = { x: pts[i-1].x + t*(pts[i].x - pts[i-1].x),
+                  y: pts[i-1].y + t*(pts[i].y - pts[i-1].y), id: pts[i].id };
+      out.push({ x: q.x, y: q.y });
+      pts.splice(i, 0, q);
+      D = 0;
+    } else D += d;
+  }
+  while (out.length < PP_N) out.push({ ...out[out.length-1] });
+  return out.slice(0, PP_N);
+}
+
+function ppNormalize(strokes){
+  const r = ppResample(strokes);
+  if (!r) return null;
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9, cx = 0, cy = 0;
+  for (const p of r){
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+    cx += p.x; cy += p.y;
+  }
+  cx /= r.length; cy /= r.length;
+  const sc = Math.max(maxX - minX, maxY - minY) || 1;
+  return r.map(p => ({ x: (p.x - cx)/sc, y: (p.y - cy)/sc }));
+}
+
+function ppGreedy(a, b){
+  const n = a.length;
+  const step = Math.max(1, Math.floor(Math.sqrt(n)));
+  let best = 1e9;
+  for (let start = 0; start < n; start += step){
+    const used = new Array(n).fill(false);
+    let sum = 0, i = start;
+    do {
+      let bd = 1e9, bj = -1;
+      for (let j = 0; j < n; j++){
+        if (used[j]) continue;
+        const d = (a[i].x - b[j].x)**2 + (a[i].y - b[j].y)**2;
+        if (d < bd){ bd = d; bj = j; }
+      }
+      used[bj] = true;
+      sum += (1 - ((i - start + n) % n) / n) * Math.sqrt(bd);
+      i = (i + 1) % n;
+    } while (i !== start);
+    if (sum < best) best = sum;
+  }
+  return best;
+}
+
+/* Block capitals as coarse polylines in a 100x100 box. */
+const LETTER_SHAPES = {
+  A:[[[20,90],[50,10],[80,90]],[[32,60],[68,60]]],
+  B:[[[20,10],[20,90]],[[20,10],[60,10],[72,22],[72,35],[60,45],[20,45]],
+     [[20,45],[62,45],[76,58],[76,76],[62,90],[20,90]]],
+  C:[[[80,20],[60,8],[35,8],[15,25],[10,50],[15,75],[35,92],[60,92],[80,80]]],
+  D:[[[22,10],[22,90]],[[22,10],[55,10],[76,26],[82,50],[76,74],[55,90],[22,90]]],
+  E:[[[75,10],[20,10],[20,90],[75,90]],[[20,50],[65,50]]],
+  F:[[[75,10],[20,10],[20,90]],[[20,50],[65,50]]],
+  G:[[[80,20],[55,8],[30,10],[12,30],[10,55],[16,78],[36,92],[62,92],[78,80],[80,62],[55,62]]],
+  H:[[[20,10],[20,90]],[[80,10],[80,90]],[[20,50],[80,50]]],
+  I:[[[50,10],[50,90]]],
+  J:[[[70,10],[70,70],[60,88],[40,92],[26,80],[23,68]]],
+  K:[[[20,10],[20,90]],[[75,10],[22,52]],[[35,45],[80,90]]],
+  L:[[[25,10],[25,90],[80,90]]],
+  M:[[[15,90],[15,10],[50,55],[85,10],[85,90]]],
+  N:[[[20,90],[20,10],[80,90],[80,10]]],
+  O:[[[50,8],[26,15],[10,38],[10,62],[26,85],[50,92],[74,85],[90,62],[90,38],[74,15],[50,8]]],
+  P:[[[20,10],[20,90]],[[20,10],[60,10],[75,22],[75,38],[60,50],[20,50]]],
+  Q:[[[50,8],[26,15],[10,38],[10,62],[26,85],[50,92],[74,85],[90,62],[90,38],[74,15],[50,8]],
+     [[62,68],[88,95]]],
+  R:[[[20,10],[20,90]],[[20,10],[60,10],[75,22],[75,38],[60,50],[20,50]],[[35,50],[80,90]]],
+  S:[[[78,18],[58,8],[35,10],[22,25],[30,42],[55,50],[72,58],[78,72],[65,88],[40,92],[20,82]]],
+  T:[[[15,10],[85,10]],[[50,10],[50,90]]],
+  U:[[[20,10],[20,65],[30,85],[50,92],[70,85],[80,65],[80,10]]],
+  V:[[[15,10],[50,90],[85,10]]],
+  W:[[[10,10],[30,90],[50,30],[70,90],[90,10]]],
+  X:[[[15,10],[85,90]],[[85,10],[15,90]]],
+  Y:[[[15,10],[50,50]],[[85,10],[50,50]],[[50,50],[50,90]]],
+  Z:[[[15,10],[85,10],[15,90],[85,90]]]
+};
+const PP_TEMPLATES = Object.entries(LETTER_SHAPES).map(([ch, st]) =>
+  ({ ch, pts: ppNormalize(st.map(s => s.map(([x, y]) => ({ x, y })))) }));
+
+function ppRecognize(strokes){
+  const inPts = ppNormalize(strokes);
+  if (!inPts) return null;
+  let best = null, bd = 1e9;
+  for (const t of PP_TEMPLATES){
+    const d = Math.min(ppGreedy(inPts, t.pts), ppGreedy(t.pts, inPts));
+    if (d < bd){ bd = d; best = t.ch; }
+  }
+  return best && best.toLowerCase();
 }
 
 /* ---------------- question awareness ---------------- */
@@ -435,8 +647,11 @@ function isQuestion(){
 }
 
 /* ---------------- commit ---------------- */
-function commitWord(w){ words.push(w); afterCommit(); }
-function undoWord(){ words.pop(); afterCommit(); }
+function commitWord(w){ words.push(w); prefix = ''; afterCommit(); }
+function undoWord(){
+  if (prefix){ setPrefix(prefix.slice(0, -1)); return; }
+  words.pop(); afterCommit();
+}
 function endSentence(){
   if (words.length) words[words.length-1] += isQuestion() ? '?' : '.';
   afterCommit(true);
@@ -508,10 +723,50 @@ const EXTRA_POOL = ['but','so','then','that','with','for','on','at','be','have',
   'now','just','very','really','never','always','still','about','because','if','one',
   'all','more','again','something','nothing','people','things'];
 
+/* Common conversational words, roughly frequency-ordered within a letter, for
+   offline prefix filtering. The endpoint does this properly; this keeps the
+   letter root useful with no endpoint at all. */
+const WORDLIST = ('i you the a to and it is that was he she we they this not have has had do does did '
++ 'be been are were will would can could should may might must what when where who why how which '
++ 'my your his her its our their me him them us about after again all almost also always am an any '
++ 'anything around as ask asked at away back bad bathroom be because bed been before behind believe '
++ 'best better big bit book both bring brother but by call came can car care chair change children '
++ 'close cold come comfortable coming could day days different dinner doctor dog done door down '
++ 'drink each early eat eight end enough even evening ever every everything eyes face family far '
++ 'fast feel feeling feet few find fine first five food for found four friend friends from front '
++ 'get getting give go going gone good got great green had hand hands happy hard head hear heard '
++ 'hello help her here high home hope hot hour house how hungry hurt idea important in inside into '
++ 'it its just keep kind knew know last late later least leave left less let life light like '
++ 'listen little long look looked looking lot love made make many may maybe me mean medicine might '
++ 'mind minute moment money more morning most mother move much music must name near need never new '
++ 'next nice night nine no not nothing now nurse of off often ok old on once one only open or '
++ 'other our out outside over own pain part people phone place please put question quiet quite '
++ 'read ready really remember rest right room said same saw say see seem seen seven she show side '
++ 'since sister sit six sleep slow small so some someone something soon sorry sound speak start '
++ 'stay still stop story sure take talk tell ten than thank thanks the their them then there these '
++ 'they thing things think thirsty this those thought three through time tired to today together '
++ 'told tomorrow tonight too took try turn tv two under until up us use very visit wait walk want '
++ 'warm was watch water way we week well went were what wheelchair when where which while who why '
++ 'will window wish with without woke word words work would year years yes yesterday yet young your')
+  .split(' ').filter((w, i, a) => a.indexOf(w) === i);
+
 function fallbackFor(context){
   if (!context) return FALLBACK_START;
   const last = context.split(/\s+/).pop().toLowerCase().replace(/[^a-z']/g,'');
   return FALLBACK_BIGRAM[last] || FALLBACK_NEXT;
+}
+
+/* Sentence-position casing: capitalize at a sentence start, and "i" is
+   always "I". */
+function shapeCase(w){
+  if (w.toLowerCase() === 'i') w = 'I';
+  return sentenceInProgress().length === 0
+    ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+}
+function prefixPool(excludeSet){
+  const pl = prefix.toLowerCase();
+  return WORDLIST.filter(w =>
+    w.startsWith(pl) && !(excludeSet && excludeSet.has(w.toLowerCase())));
 }
 const PREDICT_N = 12;        // ask for more than one screenful; ◂ ▸ page the rest
 function rank(list){ return list.map((w,i) => ({ w, p:(list.length - i)/(list.length*4) })); }
@@ -520,7 +775,9 @@ async function fetchPredictions(fresh){
   const seq = ++fetchSeq;
   const context = fresh ? '' : words.join(' ');
 
-  candAll = rank(fallbackFor(context));
+  candAll = prefix
+    ? rank(prefixPool().slice(0, PREDICT_N)).map(c => ({ w: shapeCase(c.w), p: c.p }))
+    : rank(fallbackFor(context));
   page = 0;
   bloom();
 
@@ -530,12 +787,17 @@ async function fetchPredictions(fresh){
     const res = await fetch(PREDICT_URL, {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ context, n: PREDICT_N })
+      body: JSON.stringify({ context, n: PREDICT_N, prefix })
     });
     if (!res.ok) throw new Error('predict ' + res.status);
     const data = await res.json();
     if (seq !== fetchSeq) return;                    // a newer request won
-    const list = Array.isArray(data) ? data : data.words;
+    let list = Array.isArray(data) ? data : data.words;
+    if (list && prefix){                             // belt and braces on the constraint
+      const pl = prefix.toLowerCase();
+      list = list.filter(c =>
+        String(typeof c === 'string' ? c : c && c.w).toLowerCase().startsWith(pl));
+    }
     if (list && list.length){
       candAll = list.slice(0, PREDICT_N).map((c,i) =>
         typeof c === 'string' ? { w:c, p:(PREDICT_N - i)/(PREDICT_N*4) } : { w:c.w, p:c.p });
@@ -563,7 +825,8 @@ async function fetchMore(){
   const landOnFresh = prevLen => { page = Math.floor(prevLen / WORDS_SHOWN); bloom(); };
 
   const appendLocal = () => {
-    const fresh = EXTRA_POOL.filter(w => !have.has(w.toLowerCase())).slice(0, WORDS_SHOWN);
+    const src = prefix ? prefixPool(have) : EXTRA_POOL.filter(w => !have.has(w.toLowerCase()));
+    const fresh = src.slice(0, WORDS_SHOWN).map(shapeCase);
     if (fresh.length){
       const prevLen = candAll.length;
       const floor = prevLen ? candAll[prevLen-1].p : 0.1;
@@ -579,16 +842,18 @@ async function fetchMore(){
   try {
     const res = await fetch(PREDICT_URL, {
       method:'POST', headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ context: words.join(' '), n: WORDS_SHOWN,
+      body: JSON.stringify({ context: words.join(' '), n: WORDS_SHOWN, prefix,
                              exclude: candAll.map(c => c.w) })
     });
     if (!res.ok) throw new Error('predict ' + res.status);
     const data = await res.json();
     if (seq !== fetchSeq){ fetchingMore = false; return; }
     const list = (Array.isArray(data) ? data : data.words) || [];
+    const pl = prefix.toLowerCase();
     const fresh = list
       .map(c => typeof c === 'string' ? { w:c, p:0.02 } : { w:c.w, p:c.p })
-      .filter(c => c.w && !have.has(c.w.toLowerCase()))
+      .filter(c => c.w && !have.has(c.w.toLowerCase()) &&
+                   (!prefix || c.w.toLowerCase().startsWith(pl)))
       .slice(0, WORDS_SHOWN);
     if (fresh.length){
       const prevLen = candAll.length;

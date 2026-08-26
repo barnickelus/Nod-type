@@ -93,9 +93,20 @@ Below the field sits a five-key bar, each key a full-height region of its own:
 | **more ▸** | your word isn't here: page forward, and past the last page fetch genuinely *new* words (the endpoint is told which to avoid; offline, a spare pool fills in) |
 | **. stop** | end the sentence and start the next — it watches the sentence's form and becomes **? stop** when you're asking a question ("What…", "Can…", "How…"), ending it with a question mark instead |
 
-In the centre dead spot a small compass names the likeliest word and points at
-its wedge (**↑ light · 1/3**), with the page count beside it — so the eye knows
-where to go before reading the bloom, and knows when more pages exist.
+The centre rest spot is a **letter pad**. Type a letter on a keyboard, or draw
+a block capital on the pad with a finger or stylus, and the predictions narrow
+to words starting with it — up to three letters, each one narrowing further.
+Backspace (or the ⌫ undo key) peels a letter off, Escape clears, and committing
+a word resets the root. Drawing is recognised in the browser by an embedded $P
+point-cloud recognizer — stroke order and direction don't matter, and
+multi-stroke capitals like E or H are collected until a short pause ends the
+letter. No network, nothing leaves the page. With an endpoint configured, the
+letter root is passed along so the model ranks real continuations that start
+with those letters; offline, a built-in word list is filtered the same way.
+
+The pad also carries the compass: the likeliest word by name with an arrow at
+its wedge (**↑ light · 1/3**) and the page count — so the eye knows where to
+go before reading the bloom, and knows when more pages exist.
 
 ---
 
