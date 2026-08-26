@@ -75,12 +75,22 @@ Re-centre any time you shift in your seat. The `Face` LED shows tracking state.
 
 ### Layout
 
-Five predicted words sit on the upper arc of the eight-slot ring — top, the two
-diagonals, the two sides — so each is a distinct head direction, ranked outward
-from the top: the likeliest word is largest and heaviest, so probability is
-legible as visual weight before you read anything. Two utility petals sit at the
-bottom — **⌫ undo** removes the last word, **. stop** ends the sentence and
-starts a new one.
+The whole screen is the control surface — no small targets anywhere. Five
+predicted words each own a **wedge of the field** radiating from the centre
+(top, the two diagonals, the two sides), and pointing or tapping anywhere
+inside a wedge selects its word: the entire region tints red while aimed at
+and flashes green on commit. The likeliest word is largest and heaviest, so
+probability is legible as visual weight before you read anything. A small
+dead spot at the exact centre is a neutral rest position.
+
+Below the field sits a five-key bar, each key a full-height region of its own:
+
+| Key | Action |
+|---|---|
+| **⌫ undo** | remove the last word |
+| **◂** / **▸** | page through more predictions, five at a time |
+| **space** | commit the biggest word currently shown — the "just take the obvious one" key |
+| **. stop** | end the sentence with a period and start the next |
 
 ---
 

@@ -38,7 +38,7 @@
   /* ---- stage / petals ---- */
   #stage{position:fixed;inset:0;touch-action:manipulation;z-index:1}
   .petal{position:absolute;transform:translate(-50%,-50%);text-align:center;user-select:none;
-    -webkit-user-select:none;white-space:nowrap;color:var(--chart);cursor:pointer;
+    -webkit-user-select:none;white-space:nowrap;color:var(--chart);cursor:pointer;z-index:2;
     font-weight:var(--fw,600);font-size:var(--fs,28px);padding:14px;transition:color .12s}
   .petal.util{color:var(--ghost);font-size:17px;font-weight:500;letter-spacing:.08em}
   .petal.hot{color:var(--red)}
@@ -49,6 +49,33 @@
   .ring circle.track{fill:none;stroke:var(--red);stroke-opacity:.25;stroke-width:2.5}
   .ring circle.fill{fill:none;stroke:var(--grn);stroke-width:2.5;stroke-linecap:round;
     transform:rotate(-90deg);transform-origin:center}
+
+  /* ---- sectors: the whole region is the target ---- */
+  #sectors{position:absolute;inset:0;z-index:1}
+  #sectors path.sector{fill:transparent;cursor:pointer;transition:fill .1s}
+  #sectors path.sector.hot{fill:rgba(255,64,84,.10)}
+  #sectors path.sector.committed{fill:rgba(53,224,122,.13)}
+  #sectors line.div{stroke:#303036;stroke-width:1.5}
+  @media (hover:hover){ #sectors path.sector:hover{fill:rgba(255,64,84,.06)} }
+
+  /* ---- bottom key bar ---- */
+  #bar{position:fixed;left:10px;right:10px;display:flex;gap:8px;z-index:5;
+    background:var(--field)}
+  .zone{flex:1.3;display:flex;align-items:center;justify-content:center;position:relative;
+    border:1px solid #2A2A2E;border-radius:3px;color:var(--ghost);cursor:pointer;
+    font-size:13px;letter-spacing:.1em;text-transform:uppercase;font-weight:600;
+    white-space:nowrap;overflow:hidden;padding:0 4px;
+    user-select:none;-webkit-user-select:none;
+    transition:background .1s,color .1s,border-color .1s}
+  .zone[data-act=prev],.zone[data-act=next]{flex:.7;font-size:17px}
+  .zone.wide{flex:2.4;font-size:16px;letter-spacing:.16em}
+  @media (max-width:480px){ .zone{font-size:11px} .zone.wide{font-size:14px} }
+  .zone.hot{color:var(--red);border-color:var(--red);background:rgba(255,64,84,.08)}
+  .zone.committed{color:var(--grn);border-color:var(--grn);background:rgba(53,224,122,.10)}
+  .zone .ring{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+    opacity:0;pointer-events:none;transition:opacity .1s}
+  .zone.hot .ring{opacity:1}
+  @media (hover:hover){ .zone:hover{border-color:var(--ghost);color:var(--chart)} }
 
   /* crosshair: only shown in head-tracking mode */
   #cross{position:absolute;width:34px;height:34px;transform:translate(-50%,-50%);
@@ -96,6 +123,15 @@
 </div>
 
 <div id="stage"></div>
+
+<div id="bar">
+  <div class="zone" data-act="undo">&#9003; undo</div>
+  <div class="zone" data-act="prev">&#9666;</div>
+  <div class="zone wide" data-act="space">space</div>
+  <div class="zone" data-act="next">&#9656;</div>
+  <div class="zone" data-act="stop">. stop</div>
+</div>
+
 <div id="toast"></div>
 <video id="cam" playsinline muted></video>
 
@@ -139,8 +175,7 @@ const toast = document.getElementById('toast');
 const DWELL_MS = 700;
 const BLINK_MS = 600;        // hold-blink this long to commit; a natural blink is ~100-300ms
 const REARM_MS = 500;
-const HIT_R = 84;
-const WORDS_SHOWN = 5;       // fewer, larger petals = more angular separation per choice
+const WORDS_SHOWN = 5;       // five wedges: top, two diagonals, two sides
 
 /* Settings shared with the setup page one directory up. Both pages read and
    write the same `optotype.*` keys, so a camera calibrated there arrives here
@@ -167,21 +202,35 @@ const PREDICT_URL = (() => {
 })();
 
 let words = [];
-let candidates = [];
-let petals = [];
+let candAll = [];            // full ranked prediction list; the bar pages through it
+let page = 0;
+let targets = [];            // everything selectable: word sectors + bar zones
 let lastCommitAt = 0;
 let fetchSeq = 0;
 let headMode = false;        // true only while camera running AND face tracked
 
-/* ---------------- geometry ---------------- */
+/* ---------------- layout ---------------- */
+const bar = document.getElementById('bar');
+const strip = document.getElementById('strip');
+const BAR_H = 84;
+let barTop = 0;              // y where the key bar's territory begins
+
+function layout(){
+  const stripH = strip.offsetHeight || 56;
+  bar.style.bottom = (stripH + 10) + 'px';
+  bar.style.height = BAR_H + 'px';
+  barTop = innerHeight - stripH - 10 - BAR_H;
+  toast.style.bottom = (stripH + BAR_H + 24) + 'px';
+}
+
 function bloomCenter(){
-  const topSafe = 96, botSafe = 120;
-  return { x: innerWidth/2, y: topSafe + (innerHeight - topSafe - botSafe)/2 };
+  const topSafe = 96;
+  return { x: innerWidth/2, y: topSafe + (barTop - 12 - topSafe)/2 };
 }
 function bloomRadius(){
   const c = bloomCenter();
   const rx = innerWidth/2 - 84;
-  const ry = Math.min(c.y - 96, innerHeight - 130 - c.y) - 10;
+  const ry = Math.min(c.y - 96, barTop - 12 - c.y) - 6;
   return Math.max(90, Math.min(rx, ry, Math.min(innerWidth, innerHeight)*0.34));
 }
 
@@ -200,15 +249,31 @@ function renderSentence(){
   sentenceEl.appendChild(caret);
 }
 
-/* ---------------- petals ---------------- */
-const SLOTS = 8;
-function slotAngle(i){ return -Math.PI/2 + i * (2*Math.PI/SLOTS); }
-/* Five words on the upper arc — top, the two diagonals, the two sides — so
-   every target is a distinct head direction and the lower arc stays clear
-   for the utility petals. */
-const RANK_TO_SLOT = [0, 7, 1, 6, 2];
+/* ---------------- targets: word sectors + bar zones ---------------- */
+/* The whole field is the control surface. Each word owns a wedge of the
+   screen radiating from the bloom centre, and each bar key owns its full
+   rectangle — pointing (or tapping) anywhere inside a region selects it and
+   the entire region lights, so nothing depends on hitting a small circle.
+   A small dead spot at the very centre is a neutral rest position. */
+const svgNS = 'http://www.w3.org/2000/svg';
+const sectors = document.createElementNS(svgNS, 'svg');
+sectors.id = 'sectors';
+stage.insertBefore(sectors, cross);
 
-function clearPetals(){ petals.forEach(p => p.el.remove()); petals = []; }
+const DEAD_R = 36;
+
+/* Wedges in rank order, matching the label ring: top, upper-left,
+   upper-right, left (wrapping through down-left), right (down-right).
+   Screen angles: 0 = right, 90 = down. `to` may exceed 180 to express the
+   wrap; contains() normalises. */
+const WEDGES = [
+  { a: -90,  from: -112.5, to: -67.5  },
+  { a: -135, from: -157.5, to: -112.5 },
+  { a: -45,  from: -67.5,  to: -22.5  },
+  { a: 180,  from: 90,     to: 202.5  },
+  { a: 0,    from: -22.5,  to: 90     }
+];
+const WEDGE_BOUNDS = [-157.5, -112.5, -67.5, -22.5, 90];
 
 function ringSVG(r){
   const c = (2*Math.PI*r).toFixed(1);
@@ -218,45 +283,109 @@ function ringSVG(r){
     'stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'"/></svg>';
 }
 
-function addPetal(text, angle, radius, opts){
-  opts = opts || {};
-  const c = bloomCenter();
-  const cx = c.x + Math.cos(angle)*radius;
-  const cy = c.y + Math.sin(angle)*radius * 0.88;
-  const el = document.createElement('div');
-  el.className = 'petal' + (opts.util ? ' util' : '');
-  el.style.setProperty('--fs', (opts.size||28) + 'px');
-  el.style.setProperty('--fw', opts.weight||600);
-  el.style.left = cx + 'px';
-  el.style.top  = cy + 'px';
-  const rr = Math.max(40, (opts.size||28) * 1.15);
-  el.innerHTML = ringSVG(rr) + '<span>' + text + '</span>';
-  el.addEventListener('pointerdown', ev => {         // TAP = commit (touch mode)
-    ev.preventDefault();
-    flashCommit(el);
-    opts.action && opts.action();
+function flashEls(els){
+  els.forEach(e => {
+    e.classList.remove('hot');
+    e.classList.add('committed');
+    setTimeout(() => e.classList.remove('committed'), 450);
   });
-  stage.appendChild(el);
-  petals.push({ el, x: cx, y: cy, action: opts.action, dwell: 0,
-    ringFill: el.querySelector('.fill'), ringC: 2*Math.PI*rr });
+}
+function flashCommit(t){ flashEls(t.els); }
+
+function wedgePath(cx, cy, from, to){
+  const R = Math.hypot(innerWidth, innerHeight) * 2;
+  const steps = Math.max(2, Math.ceil((to - from) / 30));
+  let d = 'M' + cx + ' ' + cy;
+  for (let i = 0; i <= steps; i++){
+    const a = (from + (to - from) * i / steps) * Math.PI / 180;
+    d += ' L' + (cx + Math.cos(a)*R).toFixed(1) + ' ' + (cy + Math.sin(a)*R).toFixed(1);
+  }
+  return d + ' Z';
 }
 
-function flashCommit(el){ el.classList.remove('hot'); el.classList.add('committed'); }
+/* Bar zones are permanent DOM; their targets are re-measured every bloom. */
+const zoneActs = { undo: undoWord, prev: prevPage, space: commitTop, next: nextPage, stop: endSentence };
+const zones = Array.from(bar.querySelectorAll('.zone'));
+zones.forEach(z => {
+  z.insertAdjacentHTML('beforeend', ringSVG(26));
+  z.addEventListener('pointerdown', ev => {
+    ev.preventDefault();
+    flashEls([z]);
+    zoneActs[z.dataset.act]();
+  });
+});
 
 function bloom(){
-  clearPetals();
-  const R = bloomRadius();
-  const maxP = (candidates[0] && candidates[0].p) || 1;
-  candidates.slice(0, WORDS_SHOWN).forEach((cd, i) => {
-    const t = Math.min(1, cd.p / maxP);
-    addPetal(cd.w, slotAngle(RANK_TO_SLOT[i]), R, {
-      size: Math.round(24 + t*20),
-      weight: Math.round(400 + t*500),
-      action: () => commitWord(cd.w)
-    });
+  targets.filter(t => t.kind === 'word').forEach(t => t.el.remove());
+  targets = [];
+  sectors.innerHTML = '';
+  sectors.setAttribute('width', innerWidth);
+  /* Clipped at the bar's edge so wedge tint never bleeds behind the keys. */
+  sectors.setAttribute('height', Math.max(0, barTop));
+
+  const c = bloomCenter(), R = bloomRadius();
+  const bigR = Math.hypot(innerWidth, innerHeight) * 2;
+
+  for (const b of WEDGE_BOUNDS){
+    const a = b * Math.PI/180;
+    const ln = document.createElementNS(svgNS, 'line');
+    ln.setAttribute('class', 'div');
+    ln.setAttribute('x1', c.x); ln.setAttribute('y1', c.y);
+    ln.setAttribute('x2', c.x + Math.cos(a)*bigR);
+    ln.setAttribute('y2', c.y + Math.sin(a)*bigR);
+    sectors.appendChild(ln);
+  }
+
+  const shown = candAll.slice(page*WORDS_SHOWN, page*WORDS_SHOWN + WORDS_SHOWN);
+  const maxP = (shown[0] && shown[0].p) || 1;
+  shown.forEach((cd, i) => {
+    const w = WEDGES[i];
+    const t01 = Math.min(1, cd.p / maxP);
+    const size = Math.round(24 + t01*20);
+
+    const sec = document.createElementNS(svgNS, 'path');
+    sec.setAttribute('class', 'sector');
+    sec.setAttribute('d', wedgePath(c.x, c.y, w.from, w.to));
+    sectors.appendChild(sec);
+
+    const a = w.a * Math.PI/180;
+    const lx = c.x + Math.cos(a)*R;
+    const ly = c.y + Math.sin(a)*R*0.88;
+    const el = document.createElement('div');
+    el.className = 'petal';
+    el.style.setProperty('--fs', size + 'px');
+    el.style.setProperty('--fw', Math.round(400 + t01*500));
+    el.style.left = lx + 'px';
+    el.style.top  = ly + 'px';
+    const rr = Math.max(40, size * 1.15);
+    el.innerHTML = ringSVG(rr) + '<span>' + cd.w + '</span>';
+    stage.appendChild(el);
+
+    const action = () => commitWord(cd.w);
+    const tap = ev => { ev.preventDefault(); flashEls([el, sec]); action(); };
+    el.addEventListener('pointerdown', tap);
+    sec.addEventListener('pointerdown', tap);
+
+    targets.push({ kind:'word', el, els:[el, sec], x:lx, y:ly, action, dwell:0,
+      ringFill: el.querySelector('.fill'), ringC: 2*Math.PI*rr,
+      contains(x, y, m){
+        if (y >= barTop) return false;
+        if (Math.hypot(x - c.x, y - c.y) < DEAD_R) return false;
+        let th = Math.atan2(y - c.y, x - c.x) * 180/Math.PI;
+        if (th < w.from) th += 360;
+        return th >= w.from - (m||0) && th < w.to + (m||0);
+      } });
   });
-  addPetal('&#9003; undo', slotAngle(4.55), R*1.04, { util:true, action: undoWord });
-  addPetal('. stop', slotAngle(3.45), R*1.04, { util:true, action: endSentence });
+
+  for (const z of zones){
+    const r = z.getBoundingClientRect();
+    targets.push({ kind:'zone', el:z, els:[z], x:r.left + r.width/2, y:r.top + r.height/2,
+      action: zoneActs[z.dataset.act], dwell:0,
+      ringFill: z.querySelector('.fill'), ringC: 2*Math.PI*26,
+      contains(x, y, m){
+        return y >= barTop && x >= r.left - (m||0) && x <= r.right + (m||0);
+      } });
+  }
 }
 
 /* ---------------- commit ---------------- */
@@ -266,6 +395,16 @@ function endSentence(){
   if (words.length) words[words.length-1] += '.';
   afterCommit(true);
 }
+/* space = take the best word on offer: commits the largest word currently
+   shown without having to aim at its wedge. */
+function commitTop(){
+  const top = candAll[page*WORDS_SHOWN] || candAll[0];
+  if (top) commitWord(top.w);
+}
+/* ◂ ▸ page through the ranked list, five at a time, wrapping. */
+function pageCount(){ return Math.max(1, Math.ceil(candAll.length / WORDS_SHOWN)); }
+function prevPage(){ page = (page - 1 + pageCount()) % pageCount(); lastCommitAt = performance.now(); bloom(); }
+function nextPage(){ page = (page + 1) % pageCount(); lastCommitAt = performance.now(); bloom(); }
 function afterCommit(fresh){
   lastCommitAt = performance.now();
   renderSentence();
@@ -300,13 +439,15 @@ function fallbackFor(context){
   const last = context.split(/\s+/).pop().toLowerCase().replace(/[^a-z']/g,'');
   return FALLBACK_BIGRAM[last] || FALLBACK_NEXT;
 }
-function rank(list){ return list.slice(0, WORDS_SHOWN).map((w,i) => ({ w, p:(7-i)/28 })); }
+const PREDICT_N = 12;        // ask for more than one screenful; ◂ ▸ page the rest
+function rank(list){ return list.map((w,i) => ({ w, p:(list.length - i)/(list.length*4) })); }
 
 async function fetchPredictions(fresh){
   const seq = ++fetchSeq;
   const context = fresh ? '' : words.join(' ');
 
-  candidates = rank(fallbackFor(context));
+  candAll = rank(fallbackFor(context));
+  page = 0;
   bloom();
 
   if (!PREDICT_URL){ ledAI.classList.remove('on'); return; }
@@ -315,15 +456,16 @@ async function fetchPredictions(fresh){
     const res = await fetch(PREDICT_URL, {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ context, n: WORDS_SHOWN })
+      body: JSON.stringify({ context, n: PREDICT_N })
     });
     if (!res.ok) throw new Error('predict ' + res.status);
     const data = await res.json();
     if (seq !== fetchSeq) return;                    // a newer request won
     const list = Array.isArray(data) ? data : data.words;
     if (list && list.length){
-      candidates = list.slice(0, WORDS_SHOWN).map((c,i) =>
-        typeof c === 'string' ? { w:c, p:(7-i)/28 } : { w:c.w, p:c.p });
+      candAll = list.slice(0, PREDICT_N).map((c,i) =>
+        typeof c === 'string' ? { w:c, p:(PREDICT_N - i)/(PREDICT_N*4) } : { w:c.w, p:c.p });
+      page = 0;
       bloom();
       ledAI.classList.add('on');
     }
@@ -334,8 +476,8 @@ async function fetchPredictions(fresh){
 
 /* ---------------- selection engine (HEAD MODE ONLY) ---------------- */
 let lastT = performance.now();
-let stickyHot = null;        // hysteresis: the last hot petal keeps a wider ring
-let latched = null;          // petal captured at the moment the eyes closed
+let stickyHot = null;        // hysteresis: the current region keeps an edge margin
+let latched = null;          // region captured at the moment the eyes closed
 let blinkMs = 0;
 let prevClosed = false;
 
@@ -355,60 +497,60 @@ function tick(t){
 
     const armed = (t - lastCommitAt) > REARM_MS;
 
-    /* Nearest petal within reach; once hot, it stays hot until the pointer
-       leaves a wider radius, so boundary noise can't strobe the selection. */
-    let hot = null, hotD = 1e9;
-    for (const p of petals){
-      const d = Math.hypot(ptr.x - p.x, ptr.y - p.y);
-      if (d < HIT_R && d < hotD){ hot = p; hotD = d; }
-    }
-    if (!hot && stickyHot && petals.includes(stickyHot) &&
-        Math.hypot(ptr.x - stickyHot.x, ptr.y - stickyHot.y) < HIT_R * 1.3){
+    /* The region under the pointer is the target. Hysteresis: the current
+       region keeps a margin past its edge, so boundary noise can't strobe
+       the selection between neighbours. */
+    let hot = null;
+    if (stickyHot && targets.includes(stickyHot) && stickyHot.contains(ptr.x, ptr.y, 5)){
       hot = stickyHot;
+    } else {
+      for (const tg of targets){
+        if (tg.contains(ptr.x, ptr.y, 0)){ hot = tg; break; }
+      }
     }
     stickyHot = hot;
 
     if (blinkSel.checked){
-      /* Blink select: hovering only aims. Closing both eyes latches the petal
-         under the crosshair (the pointer is frozen while closed, over in
-         onResults) and holding them closed for BLINK_MS commits it. A natural
-         blink is far shorter and releases before the ring closes. */
+      /* Blink select: hovering only aims. Closing both eyes latches the
+         region under the crosshair (the pointer is frozen while closed, over
+         in onResults) and holding them closed for BLINK_MS commits it. A
+         natural blink is far shorter and releases before the ring closes. */
       if (eyesClosed && armed && (latched || !prevClosed)){
         if (!prevClosed) latched = hot;
-        if (latched && petals.includes(latched)){
+        if (latched && targets.includes(latched)){
           blinkMs += dt;
           const f = Math.min(1, blinkMs / BLINK_MS);
-          latched.el.classList.add('hot');
+          latched.els.forEach(e => e.classList.add('hot'));
           latched.ringFill.style.strokeDashoffset = latched.ringC * (1 - f);
           if (f >= 1){
             const done = latched;
             latched = null; blinkMs = 0;
-            flashCommit(done.el); done.action && done.action();
+            flashCommit(done); done.action && done.action();
           }
         }
       } else if (!eyesClosed){
         latched = null; blinkMs = 0;
       }
-      for (const p of petals){
-        if (p === latched) continue;
-        p.el.classList.toggle('hot', p === hot && !eyesClosed);
-        p.ringFill.style.strokeDashoffset = p.ringC;
+      for (const tg of targets){
+        if (tg === latched) continue;
+        tg.els.forEach(e => e.classList.toggle('hot', tg === hot && !eyesClosed));
+        tg.ringFill.style.strokeDashoffset = tg.ringC;
       }
       prevClosed = eyesClosed;
     } else {
-      /* Dwell select: resting on a petal fills the ring and commits. */
-      for (const p of petals){
-        if (p === hot && armed){
-          p.dwell += dt;
-          p.el.classList.add('hot');
-          const f = Math.min(1, p.dwell / DWELL_MS);
-          p.ringFill.style.strokeDashoffset = p.ringC * (1 - f);
-          if (f >= 1){ flashCommit(p.el); p.dwell = 0; p.action && p.action(); break; }
+      /* Dwell select: resting inside a region fills its ring and commits. */
+      for (const tg of targets){
+        if (tg === hot && armed){
+          tg.dwell += dt;
+          tg.els.forEach(e => e.classList.add('hot'));
+          const f = Math.min(1, tg.dwell / DWELL_MS);
+          tg.ringFill.style.strokeDashoffset = tg.ringC * (1 - f);
+          if (f >= 1){ flashCommit(tg); tg.dwell = 0; tg.action && tg.action(); break; }
         } else {
-          p.dwell = Math.max(0, p.dwell - dt*2);
-          p.el.classList.remove('hot');
-          p.ringFill.style.strokeDashoffset =
-            p.ringC * (1 - Math.min(1, p.dwell/DWELL_MS));
+          tg.dwell = Math.max(0, tg.dwell - dt*2);
+          tg.els.forEach(e => e.classList.remove('hot'));
+          tg.ringFill.style.strokeDashoffset =
+            tg.ringC * (1 - Math.min(1, tg.dwell/DWELL_MS));
         }
       }
     }
@@ -613,9 +755,10 @@ document.getElementById('btnCenter').addEventListener('click', () => {
   toast.textContent = '';
 });
 
-addEventListener('resize', bloom);
+addEventListener('resize', () => { layout(); bloom(); });
 
 /* ---------------- go ---------------- */
+layout();
 renderSentence();
 fetchPredictions();
 toast.innerHTML = touchOnly.checked
