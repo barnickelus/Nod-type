@@ -605,7 +605,9 @@ $('btnClear').addEventListener('click', () => {
    can start tracking on arrival instead of asking for another press. */
 function updateGo(){
   const go = $('btnGo');
-  go.href = camRunning ? 'app/?cam=1' : 'app/';
+  /* mode=head clears a sticky touch-only choice: launching head mode from
+     here is an explicit ask for the camera controls to be present. */
+  go.href = camRunning ? 'app/?cam=1&mode=head' : 'app/';
   go.textContent = camRunning ? 'Launch — head mode' : 'Open the composer';
   $('goHint').textContent = camRunning
     ? 'The camera starts on arrival. Rest the crosshair on a word and close your eyes for a beat to choose it.'
