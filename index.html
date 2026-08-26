@@ -131,7 +131,7 @@
     <div class="eyebrow">Hands-free sentence composer</div>
     <h1>OPTOTYPE</h1>
     <p class="lede">Words bloom around the centre of a dark field; you choose one by pointing at
-      it with your head and holding still. Three steps set that up. None of them are
+      it with your head and holding a slow blink. Three steps set that up. None of them are
       required — skip to the bottom and the composer opens in touch mode.</p>
     <div class="chart">
       <span class="pill"><span class="led" id="ledSecure"></span><span id="txtSecure">Origin</span></span>
@@ -182,11 +182,11 @@
 
       <div class="row">
         <label class="tog">Gain H
-          <input id="gainH" type="range" min="2" max="14" step="0.5" value="7">
-          <output id="outH">7</output></label>
+          <input id="gainH" type="range" min="2" max="20" step="0.5" value="8">
+          <output id="outH">8</output></label>
         <label class="tog">Gain V
-          <input id="gainV" type="range" min="2" max="14" step="0.5" value="9">
-          <output id="outV">9</output></label>
+          <input id="gainV" type="range" min="2" max="20" step="0.5" value="10">
+          <output id="outV">10</output></label>
         <label class="tog"><input id="eyeAssist" type="checkbox" checked> Eye assist</label>
       </div>
       <div class="row">
@@ -208,7 +208,7 @@
       <p class="note">With nothing configured the composer runs on built-in word lists — fully
         usable, deliberately generic. For real predictions, give it an endpoint that speaks this
         contract:</p>
-      <pre class="contract">POST  { "context": "The morning", "n": 7 }
+      <pre class="contract">POST  { "context": "The morning", "n": 5 }
 ->    { "words": [ { "w": "light", "p": 0.31 }, … ] }</pre>
       <p class="fine">A plain array of strings works too. A static page can't hold an API key, so
         this has to be a small proxy you control — <code>examples/predict-worker/</code> in the repo
@@ -232,6 +232,7 @@
     <a class="go" id="btnGo" href="app/">Open the composer</a>
     <div class="foot">
       <span id="goHint">Touch mode — tap a word to commit it.</span>
+      <a href="app/?mode=touch">Touch-only version</a>
       <a href="https://github.com/barnickelus/Nod-type#readme">Read the docs</a>
       <a href="#" id="btnReset">Reset all settings</a>
     </div>
@@ -478,13 +479,14 @@ function onResults(res){
   if (!ptr.seeded){ ptr.x = ptr.tx; ptr.y = ptr.ty; ptr.seeded = true; }
 }
 
-/* Same critically-damped follow the composer uses, so the pointer feels here
-   exactly as it will there. */
+/* Same adaptive follow the composer uses — full speed on big moves, heavily
+   damped near the target — so the pointer feels here exactly as it will there. */
 let lastT = performance.now();
 function tick(t){
   const dt = Math.min(50, t - lastT); lastT = t;
   if (camRunning && ptr.seeded){
-    const k = 1 - Math.pow(0.0015, dt/1000);
+    const err = Math.hypot(ptr.tx - ptr.x, ptr.ty - ptr.y);
+    const k = (1 - Math.pow(0.0015, dt/1000)) * Math.min(1, Math.max(0.35, err/120));
     ptr.x += (ptr.tx - ptr.x) * k;
     ptr.y += (ptr.ty - ptr.y) * k;
     ptrEl.style.left = ptr.x + 'px';
@@ -561,7 +563,7 @@ $('btnTest').addEventListener('click', async () => {
   try {
     const res = await fetch(raw, {
       method:'POST', headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ context:'The morning', n:7 }), signal: ctl.signal });
+      body: JSON.stringify({ context:'The morning', n:5 }), signal: ctl.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     const list = Array.isArray(data) ? data : data && data.words;
@@ -606,14 +608,14 @@ function updateGo(){
   go.href = camRunning ? 'app/?cam=1' : 'app/';
   go.textContent = camRunning ? 'Launch — head mode' : 'Open the composer';
   $('goHint').textContent = camRunning
-    ? 'The camera starts on arrival. Hold the crosshair on a word to commit it.'
+    ? 'The camera starts on arrival. Rest the crosshair on a word and close your eyes for a beat to choose it.'
     : 'Touch mode — tap a word to commit it.';
 }
 updateGo();
 
 $('btnReset').addEventListener('click', ev => {
   ev.preventDefault();
-  ['api','gainH','gainV','eyeAssist','neutral'].forEach(k => CFG.del(k));
+  ['api','gainH','gainV','eyeAssist','neutral','blink','touchOnly'].forEach(k => CFG.del(k));
   location.reload();
 });
 </script>

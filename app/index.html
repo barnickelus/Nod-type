@@ -75,11 +75,12 @@
   .led.on{background:var(--grn)}
   label.tog{display:flex;align-items:center;gap:6px;cursor:pointer}
   input[type=range]{width:78px;accent-color:var(--chart)}
+  body.touchOnly .headCtl{display:none}
 
-  #cam{position:fixed;right:12px;bottom:56px;width:92px;border-radius:3px;z-index:6;
+  #cam{position:fixed;right:12px;bottom:132px;width:92px;border-radius:3px;z-index:6;
     transform:scaleX(-1);opacity:.9;border:1px solid #3A3A3E;display:none}
 
-  #toast{position:fixed;left:50%;bottom:64px;transform:translateX(-50%);font-size:12px;
+  #toast{position:fixed;left:50%;bottom:132px;transform:translateX(-50%);font-size:12px;
     line-height:1.5;letter-spacing:.06em;color:var(--ghost);z-index:7;text-align:center;
     max-width:82vw;pointer-events:none}
 
@@ -99,14 +100,16 @@
 <video id="cam" playsinline muted></video>
 
 <div id="strip">
-  <button id="btnCam">Start camera</button>
-  <button id="btnCenter">Center</button>
-  <label class="tog">H <input id="gainH" type="range" min="2" max="14" step="0.5" value="7"></label>
-  <label class="tog">V <input id="gainV" type="range" min="2" max="14" step="0.5" value="9"></label>
-  <label class="tog"><input id="eyeAssist" type="checkbox" checked> Eye assist</label>
+  <button id="btnCam" class="headCtl">Start camera</button>
+  <button id="btnCenter" class="headCtl">Center</button>
+  <label class="tog headCtl">H <input id="gainH" type="range" min="2" max="20" step="0.5" value="8"></label>
+  <label class="tog headCtl">V <input id="gainV" type="range" min="2" max="20" step="0.5" value="10"></label>
+  <label class="tog headCtl"><input id="eyeAssist" type="checkbox" checked> Eye assist</label>
+  <label class="tog headCtl"><input id="blinkSel" type="checkbox" checked> Blink select</label>
+  <label class="tog"><input id="touchOnly" type="checkbox"> Touch only</label>
   <div class="stat">
     <a class="back" href="../">Setup</a>
-    <span><span class="led" id="ledFace"></span>Face</span>
+    <span class="headCtl"><span class="led" id="ledFace"></span>Face</span>
     <span><span class="led" id="ledAI"></span>Predict</span>
   </div>
 </div>
@@ -115,21 +118,29 @@
 <script>
 "use strict";
 /* =====================================================================
-   OPTOTYPE COMPOSER v2
+   OPTOTYPE COMPOSER v3
    Two input modes, explicit:
    - TOUCH (default): tap a petal to commit. No dwell, no crosshair.
-   - HEAD  (camera on + face found): crosshair pointer, dwell to commit.
+     "Touch only" hides every head-tracking control for a clean tap UI.
+   - HEAD  (camera on + face found): crosshair pointer.
      Head pose = coarse pointer, iris offset = low-gain fine trim.
+     Commit is a deliberate act: with Blink select on (the default), rest
+     the crosshair on a word and hold your eyes closed for a beat — the
+     pointer freezes the moment the eyes close, so the choice can't slide.
+     With it off, plain dwell commits instead.
    Petal size + variable font weight encode prediction probability.
    ===================================================================== */
 
 const stage = document.getElementById('stage');
 const sentenceEl = document.getElementById('sentence');
+const eyebrow = document.getElementById('eyebrow');
 const toast = document.getElementById('toast');
 
 const DWELL_MS = 700;
+const BLINK_MS = 600;        // hold-blink this long to commit; a natural blink is ~100-300ms
 const REARM_MS = 500;
-const HIT_R = 70;
+const HIT_R = 84;
+const WORDS_SHOWN = 5;       // fewer, larger petals = more angular separation per choice
 
 /* Settings shared with the setup page one directory up. Both pages read and
    write the same `optotype.*` keys, so a camera calibrated there arrives here
@@ -192,7 +203,10 @@ function renderSentence(){
 /* ---------------- petals ---------------- */
 const SLOTS = 8;
 function slotAngle(i){ return -Math.PI/2 + i * (2*Math.PI/SLOTS); }
-const RANK_TO_SLOT = [0, 7, 1, 6, 2, 5, 3];
+/* Five words on the upper arc — top, the two diagonals, the two sides — so
+   every target is a distinct head direction and the lower arc stays clear
+   for the utility petals. */
+const RANK_TO_SLOT = [0, 7, 1, 6, 2];
 
 function clearPetals(){ petals.forEach(p => p.el.remove()); petals = []; }
 
@@ -215,7 +229,7 @@ function addPetal(text, angle, radius, opts){
   el.style.setProperty('--fw', opts.weight||600);
   el.style.left = cx + 'px';
   el.style.top  = cy + 'px';
-  const rr = Math.max(36, (opts.size||28) * 1.15);
+  const rr = Math.max(40, (opts.size||28) * 1.15);
   el.innerHTML = ringSVG(rr) + '<span>' + text + '</span>';
   el.addEventListener('pointerdown', ev => {         // TAP = commit (touch mode)
     ev.preventDefault();
@@ -233,10 +247,10 @@ function bloom(){
   clearPetals();
   const R = bloomRadius();
   const maxP = (candidates[0] && candidates[0].p) || 1;
-  candidates.slice(0, 7).forEach((cd, i) => {
+  candidates.slice(0, WORDS_SHOWN).forEach((cd, i) => {
     const t = Math.min(1, cd.p / maxP);
     addPetal(cd.w, slotAngle(RANK_TO_SLOT[i]), R, {
-      size: Math.round(20 + t*22),
+      size: Math.round(24 + t*20),
       weight: Math.round(400 + t*500),
       action: () => commitWord(cd.w)
     });
@@ -286,7 +300,7 @@ function fallbackFor(context){
   const last = context.split(/\s+/).pop().toLowerCase().replace(/[^a-z']/g,'');
   return FALLBACK_BIGRAM[last] || FALLBACK_NEXT;
 }
-function rank(list){ return list.slice(0,7).map((w,i) => ({ w, p:(7-i)/28 })); }
+function rank(list){ return list.slice(0, WORDS_SHOWN).map((w,i) => ({ w, p:(7-i)/28 })); }
 
 async function fetchPredictions(fresh){
   const seq = ++fetchSeq;
@@ -301,14 +315,14 @@ async function fetchPredictions(fresh){
     const res = await fetch(PREDICT_URL, {
       method:'POST',
       headers:{ 'Content-Type':'application/json' },
-      body: JSON.stringify({ context, n: 7 })
+      body: JSON.stringify({ context, n: WORDS_SHOWN })
     });
     if (!res.ok) throw new Error('predict ' + res.status);
     const data = await res.json();
     if (seq !== fetchSeq) return;                    // a newer request won
     const list = Array.isArray(data) ? data : data.words;
     if (list && list.length){
-      candidates = list.slice(0,7).map((c,i) =>
+      candidates = list.slice(0, WORDS_SHOWN).map((c,i) =>
         typeof c === 'string' ? { w:c, p:(7-i)/28 } : { w:c.w, p:c.p });
       bloom();
       ledAI.classList.add('on');
@@ -318,13 +332,21 @@ async function fetchPredictions(fresh){
   }
 }
 
-/* ---------------- dwell engine (HEAD MODE ONLY) ---------------- */
+/* ---------------- selection engine (HEAD MODE ONLY) ---------------- */
 let lastT = performance.now();
+let stickyHot = null;        // hysteresis: the last hot petal keeps a wider ring
+let latched = null;          // petal captured at the moment the eyes closed
+let blinkMs = 0;
+let prevClosed = false;
+
 function tick(t){
   const dt = Math.min(50, t - lastT); lastT = t;
 
   if (headMode){
-    const k = 1 - Math.pow(0.0015, dt/1000);
+    /* Adaptive follow: full speed on big moves, but heavily damped near the
+       target, so hovering over a word is steady instead of jittery. */
+    const err = Math.hypot(ptr.tx - ptr.x, ptr.ty - ptr.y);
+    const k = (1 - Math.pow(0.0015, dt/1000)) * Math.min(1, Math.max(0.35, err/120));
     ptr.x += (ptr.tx - ptr.x) * k;
     ptr.y += (ptr.ty - ptr.y) * k;
     cross.style.display = 'block';
@@ -332,27 +354,67 @@ function tick(t){
     cross.style.top  = ptr.y + 'px';
 
     const armed = (t - lastCommitAt) > REARM_MS;
+
+    /* Nearest petal within reach; once hot, it stays hot until the pointer
+       leaves a wider radius, so boundary noise can't strobe the selection. */
     let hot = null, hotD = 1e9;
     for (const p of petals){
       const d = Math.hypot(ptr.x - p.x, ptr.y - p.y);
       if (d < HIT_R && d < hotD){ hot = p; hotD = d; }
     }
-    for (const p of petals){
-      if (p === hot && armed){
-        p.dwell += dt;
-        p.el.classList.add('hot');
-        const f = Math.min(1, p.dwell / DWELL_MS);
-        p.ringFill.style.strokeDashoffset = p.ringC * (1 - f);
-        if (f >= 1){ flashCommit(p.el); p.dwell = 0; p.action && p.action(); break; }
-      } else {
-        p.dwell = Math.max(0, p.dwell - dt*2);
-        p.el.classList.remove('hot');
-        p.ringFill.style.strokeDashoffset =
-          p.ringC * (1 - Math.min(1, p.dwell/DWELL_MS));
+    if (!hot && stickyHot && petals.includes(stickyHot) &&
+        Math.hypot(ptr.x - stickyHot.x, ptr.y - stickyHot.y) < HIT_R * 1.3){
+      hot = stickyHot;
+    }
+    stickyHot = hot;
+
+    if (blinkSel.checked){
+      /* Blink select: hovering only aims. Closing both eyes latches the petal
+         under the crosshair (the pointer is frozen while closed, over in
+         onResults) and holding them closed for BLINK_MS commits it. A natural
+         blink is far shorter and releases before the ring closes. */
+      if (eyesClosed && armed && (latched || !prevClosed)){
+        if (!prevClosed) latched = hot;
+        if (latched && petals.includes(latched)){
+          blinkMs += dt;
+          const f = Math.min(1, blinkMs / BLINK_MS);
+          latched.el.classList.add('hot');
+          latched.ringFill.style.strokeDashoffset = latched.ringC * (1 - f);
+          if (f >= 1){
+            const done = latched;
+            latched = null; blinkMs = 0;
+            flashCommit(done.el); done.action && done.action();
+          }
+        }
+      } else if (!eyesClosed){
+        latched = null; blinkMs = 0;
+      }
+      for (const p of petals){
+        if (p === latched) continue;
+        p.el.classList.toggle('hot', p === hot && !eyesClosed);
+        p.ringFill.style.strokeDashoffset = p.ringC;
+      }
+      prevClosed = eyesClosed;
+    } else {
+      /* Dwell select: resting on a petal fills the ring and commits. */
+      for (const p of petals){
+        if (p === hot && armed){
+          p.dwell += dt;
+          p.el.classList.add('hot');
+          const f = Math.min(1, p.dwell / DWELL_MS);
+          p.ringFill.style.strokeDashoffset = p.ringC * (1 - f);
+          if (f >= 1){ flashCommit(p.el); p.dwell = 0; p.action && p.action(); break; }
+        } else {
+          p.dwell = Math.max(0, p.dwell - dt*2);
+          p.el.classList.remove('hot');
+          p.ringFill.style.strokeDashoffset =
+            p.ringC * (1 - Math.min(1, p.dwell/DWELL_MS));
+        }
       }
     }
   } else {
     cross.style.display = 'none';
+    latched = null; blinkMs = 0; prevClosed = false;
   }
   requestAnimationFrame(tick);
 }
@@ -364,6 +426,8 @@ const ledFace = document.getElementById('ledFace');
 const gainH = document.getElementById('gainH');
 const gainV = document.getElementById('gainV');
 const eyeAssist = document.getElementById('eyeAssist');
+const blinkSel = document.getElementById('blinkSel');
+const touchOnly = document.getElementById('touchOnly');
 const btnCam = document.getElementById('btnCam');
 
 /* Whatever the setup page calibrated, adopt it. The controls stay live here —
@@ -371,9 +435,11 @@ const btnCam = document.getElementById('btnCam');
 gainH.value = CFG.get('gainH', gainH.value);
 gainV.value = CFG.get('gainV', gainV.value);
 eyeAssist.checked = CFG.get('eyeAssist', '1') === '1';
+blinkSel.checked = CFG.get('blink', '1') === '1';
 gainH.addEventListener('change', () => CFG.set('gainH', gainH.value));
 gainV.addEventListener('change', () => CFG.set('gainV', gainV.value));
 eyeAssist.addEventListener('change', () => CFG.set('eyeAssist', eyeAssist.checked ? '1' : '0'));
+blinkSel.addEventListener('change', () => CFG.set('blink', blinkSel.checked ? '1' : '0'));
 
 function savedNeutral(){
   try {
@@ -392,6 +458,11 @@ function poseFromLandmarks(lm){
   const iod = Math.hypot(R.x - L.x, R.y - L.y) || 1e-6;
   const yaw   = (nose.x - eyeMidX) / iod;
   const pitch = (nose.y - eyeMidY) / ((chin.y - eyeMidY) || 1e-6);
+  /* Eyelid openness: lid gap over eye width, averaged across both eyes.
+     Width-normalised so it holds at any distance from the camera. */
+  const oLW = Math.abs(lm[133].x - L.x) || 1e-6;
+  const oRW = Math.abs(R.x - lm[362].x) || 1e-6;
+  const open = ((lm[145].y - lm[159].y)/oLW + (lm[374].y - lm[386].y)/oRW) / 2;
   let ix = 0, iy = 0;
   if (lm[468] && lm[473]){
     const lIn = lm[133], lOut = lm[33], rIn = lm[362], rOut = lm[263];
@@ -402,18 +473,37 @@ function poseFromLandmarks(lm){
     const lh = (lBot.y - lTop.y) || 1e-6, rh = (rBot.y - rTop.y) || 1e-6;
     iy = (((li.y - lTop.y)/lh - 0.5) + ((ri.y - rTop.y)/rh - 0.5)) / 2;
   }
-  return { yaw, pitch, ix, iy };
+  return { yaw, pitch, ix, iy, open };
 }
+
+/* Eyes-closed detection rides on a rolling open-eye baseline rather than a
+   fixed threshold, so it self-scales to the face, the lighting and the
+   camera. The baseline only updates while the eyes read open — a long hold
+   can't erode it into meaninglessness. */
+let eyesClosed = false, openBase = 0;
 
 function onResults(res){
   const faces = res.multiFaceLandmarks;
   if (!faces || !faces.length){
-    ledFace.classList.remove('on'); headMode = false; return;
+    ledFace.classList.remove('on'); headMode = false; eyesClosed = false; return;
   }
   ledFace.classList.add('on');
   headMode = true;
   lastPose = poseFromLandmarks(faces[0]);
   if (!neutral) neutral = Object.assign({}, lastPose);
+
+  if (lastPose.open > 0){
+    if (!openBase) openBase = lastPose.open;
+    eyesClosed = lastPose.open < openBase * 0.42;
+    if (!eyesClosed) openBase += (lastPose.open - openBase) * 0.06;
+  } else {
+    eyesClosed = false;
+  }
+
+  /* Freeze the pointer while the eyes are closed: the iris trim is garbage
+     with the lids down, and the head tends to dip with the blink — either
+     would slide the crosshair off the word being committed. */
+  if (eyesClosed) return;
 
   const gH = parseFloat(gainH.value), gV = parseFloat(gainV.value);
   let dx = -(lastPose.yaw   - neutral.yaw)   * gH;
@@ -430,6 +520,8 @@ function onResults(res){
 function stopCamera(){
   camRunning = false;
   headMode = false;
+  eyesClosed = false;
+  openBase = 0;
   ledFace.classList.remove('on');
   const s = cam.srcObject;
   if (s) s.getTracks().forEach(t => t.stop());
@@ -458,7 +550,10 @@ btnCam.addEventListener('click', async () => {
     faceMesh.onResults(onResults);
     camRunning = true;
     btnCam.textContent = 'Stop camera';
-    toast.textContent = 'Look at the center of the screen, then press CENTER. Point with your head; hold on a word to choose it.';
+    toast.textContent = 'Look at the center of the screen, then press CENTER. Point with your head; ' +
+      (blinkSel.checked
+        ? 'close your eyes for a beat to choose the word under the crosshair.'
+        : 'hold on a word to choose it.');
     const loop = async () => {
       if (!camRunning) return;
       try { await faceMesh.send({ image: cam }); } catch(e){}
@@ -473,11 +568,34 @@ btnCam.addEventListener('click', async () => {
   }
 });
 
+/* Touch only: every head-tracking control disappears and the camera never
+   runs — a clean tap keyboard. Sticky via ?mode=touch (mode=head undoes it)
+   or the strip toggle; either way it survives reloads. */
+function applyTouchOnly(on){
+  document.body.classList.toggle('touchOnly', on);
+  if (on && camRunning) stopCamera();
+  eyebrow.textContent = on
+    ? 'Touch mode — tap a word to compose'
+    : 'Tap a word — or start the camera and point with your head';
+}
+const modeQ = new URLSearchParams(location.search).get('mode');
+if (modeQ === 'touch') CFG.set('touchOnly', '1');
+else if (modeQ === 'head') CFG.set('touchOnly', '0');
+touchOnly.checked = CFG.get('touchOnly', '0') === '1';
+touchOnly.addEventListener('change', () => {
+  CFG.set('touchOnly', touchOnly.checked ? '1' : '0');
+  applyTouchOnly(touchOnly.checked);
+  toast.innerHTML = touchOnly.checked
+    ? 'Tap any word to build the sentence.'
+    : 'Tap any word to build the sentence.<br>Start the camera for hands-free head pointing (needs HTTPS or localhost).';
+});
+applyTouchOnly(touchOnly.checked);
+
 /* Arriving from the setup page, where the permission prompt was already
    answered: start the camera without a second press. Only when the browser
    tells us the grant is standing — a bare getUserMedia here would re-prompt,
    and some browsers have no camera permission query at all. */
-if (new URLSearchParams(location.search).get('cam') === '1'){
+if (!touchOnly.checked && new URLSearchParams(location.search).get('cam') === '1'){
   try {
     navigator.permissions.query({ name:'camera' })
       .then(p => { if (p.state === 'granted' && !camRunning) btnCam.click(); })
@@ -500,7 +618,9 @@ addEventListener('resize', bloom);
 /* ---------------- go ---------------- */
 renderSentence();
 fetchPredictions();
-toast.innerHTML = 'Tap any word to build the sentence.<br>Start the camera for hands-free head pointing (needs HTTPS or localhost).';
+toast.innerHTML = touchOnly.checked
+  ? 'Tap any word to build the sentence.'
+  : 'Tap any word to build the sentence.<br>Start the camera for hands-free head pointing (needs HTTPS or localhost).';
 </script>
 </body>
 </html>

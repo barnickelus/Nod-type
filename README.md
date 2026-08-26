@@ -1,14 +1,14 @@
 # OPTOTYPE
 
 A hands-free sentence composer. Words bloom around the centre of a dark field; you
-choose one by pointing at it with your head and holding still. The look is a
+choose one by pointing at it with your head and holding a slow blink. The look is a
 projected eye-chart — duochrome red for aiming, green for committing.
 
 Two static pages, no build step, no bundler, no server: a setup page that grants
 the camera, calibrates the pointer and configures predictions, and the composer
 itself.
 
-**[Live demo](https://barnickelus.github.io/Nod-type/)** (once Pages is enabled — see below)
+**[Live demo](https://barnickelus.github.io/Nod-type/)**
 
 ---
 
@@ -38,13 +38,24 @@ strip comes back.
 ## Two input modes
 
 **Touch** — the default, and always available. Tap a word to commit it. No camera,
-no dwell timer, no crosshair.
+no dwell timer, no crosshair. The **Touch only** toggle in the strip strips the
+page down to just this — every head-tracking control disappears and the camera
+never runs. It's sticky across reloads, and `app/?mode=touch` links straight to
+it (`?mode=head` switches back).
 
 **Head** — active only while the camera is running *and* a face is being tracked.
-A crosshair follows your head pose; resting it on a word fills a green ring, and
-the word commits when the ring closes (700 ms). Iris offset is mixed in at low
-gain as a fine trim on top of the coarse head pointer, so small corrections don't
-require moving your neck.
+A crosshair follows your head pose; iris offset is mixed in at low gain as a fine
+trim on top of the coarse head pointer, so small corrections don't require moving
+your neck. Committing is a deliberate act, in one of two ways:
+
+- **Blink select** (the default): rest the crosshair on a word, then close your
+  eyes and hold them closed for about half a second — the green ring fills and
+  the word commits. The pointer freezes the instant your eyes close, so the
+  choice can't slide off target, and a natural blink is far too short to
+  trigger anything. The closed-eye threshold rides on a rolling baseline of
+  your own open-eye reading, so it self-calibrates to your face and lighting.
+- **Dwell** (untick Blink select): resting on a word for 700 ms commits it,
+  no blink needed.
 
 The two bottom sliders set pointer gain for horizontal and vertical travel — turn
 them up if you can't reach the edges of the bloom, down if the crosshair is
@@ -64,11 +75,12 @@ Re-centre any time you shift in your seat. The `Face` LED shows tracking state.
 
 ### Layout
 
-Seven predicted words sit on the eight-slot ring, ranked outward from the top:
-the likeliest word is largest and heaviest, so probability is legible as visual
-weight before you read anything. Two utility petals sit at the bottom —
-**⌫ undo** removes the last word, **. stop** ends the sentence and starts a
-new one.
+Five predicted words sit on the upper arc of the eight-slot ring — top, the two
+diagonals, the two sides — so each is a distinct head direction, ranked outward
+from the top: the likeliest word is largest and heaviest, so probability is
+legible as visual weight before you read anything. Two utility petals sit at the
+bottom — **⌫ undo** removes the last word, **. stop** ends the sentence and
+starts a new one.
 
 ---
 
@@ -102,7 +114,7 @@ For real predictions, point it at an endpoint that returns them. It speaks a
 minimal contract:
 
 ```
-POST  { "context": "The morning", "n": 7 }
+POST  { "context": "The morning", "n": 5 }
 ->    { "words": [ { "w": "light", "p": 0.31 }, ... ] }
 ```
 
