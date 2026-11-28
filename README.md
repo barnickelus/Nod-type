@@ -134,8 +134,19 @@ on every push to `main`.
 
 ## Word prediction
 
-Out of the box the composer runs on **built-in word lists** — a set of sentence
-starters plus a small bigram table. Fully usable, deliberately generic.
+Out of the box the composer runs on a **built-in hierarchical model**. Each
+candidate list is ordered by the most specific evidence available, and the
+typed root filters every tier:
+
+1. patterns on the last **two** words — "I want" → to, some, more; "Can you" →
+   help, get, turn, bring
+2. pairs on the last word — "some" → water, food, help, medicine
+3. plain frequency of conversational English, with daily-care vocabulary
+   ranked high
+
+So "I want some" plus a typed "he" offers *help* first, not a dictionary run
+of he/her/head. Fully usable offline; still no substitute for the endpoint,
+which reads the whole sentence rather than the last two words.
 
 For real predictions, point it at an endpoint that returns them. It speaks a
 minimal contract:

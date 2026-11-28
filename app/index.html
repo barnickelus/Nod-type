@@ -580,79 +580,138 @@ function afterCommit(fresh){
 /* ---------------- predictions ---------------- */
 const ledAI = document.getElementById('ledAI');
 
-/* Offline vocabulary. Small, deliberately generic, and good enough that the
-   composer is fully usable with no endpoint configured at all. Real,
-   context-aware prediction needs the endpoint — see README. */
-const FALLBACK_START = ['The','I','What','It','How','A','We','Can','When','Do','She','Why'];
-const FALLBACK_NEXT  = ['the','was','and','to','is','my','not','a','you','it'];
-const FALLBACK_BIGRAM = {
-  the:    ['light','morning','room','window','door','water','edge'],
-  i:      ['was','have','think','remember','want','need','can'],
-  a:      ['little','moment','long','few','single','quiet','small'],
-  it:     ['was','felt','seemed','looked','is','had','never'],
-  we:     ['were','walked','stayed','never','had','should','could'],
-  she:    ['was','looked','said','turned','had','never','moved'],
-  when:   ['the','I','we','it','you','she','will'],
-  was:    ['still','already','not','a','the','never','almost'],
-  and:    ['the','then','I','it','we','she','everything'],
-  of:     ['the','a','course','it','them','light','water'],
-  in:     ['the','a','front','which','time','that','my'],
-  to:     ['the','be','a','me','say','keep','find'],
-  is:     ['it','the','a','there','not','this','that'],
-  what:   ['is','are','do','did','time','about','if'],
-  how:    ['do','are','is','did','long','much','many'],
-  why:    ['do','is','are','did','not','would','can'],
-  where:  ['is','are','did','do','the','can','were'],
-  who:    ['is','was','are','did','will','can'],
-  can:    ['you','we','I','it','they','someone'],
-  could:  ['you','we','it','I','they','this'],
-  would:  ['you','it','that','we','they','this'],
-  will:   ['you','it','we','they','this','the'],
-  do:     ['you','we','they','I','not','this'],
-  did:    ['you','we','they','it','the','anyone'],
-  are:    ['you','we','they','there','the','those'],
-  you:    ['want','think','know','have','see','feel','need'],
-  not:    ['the','a','sure','yet','now','really'],
-  my:     ['head','hands','eyes','room','day','own']
+/* Offline language model, hierarchical. Candidates are ordered by the most
+   specific evidence available and the prefix filters every tier:
+     1. TRIGRAM  — patterns on the last TWO words ("want to" -> go, eat, rest)
+     2. BIGRAM   — pairs on the last word ("some" -> water, food, help)
+     3. WORD_FREQ — plain frequency of conversational English
+   The endpoint replaces all of this with a model that reads the whole
+   sentence; this keeps the composer genuinely usable without one. */
+const FALLBACK_START = ['I','The','What','It','How','A','We','Can','When','Do','She','Why'];
+
+const TRIGRAM = {
+  'i want':    ['to','some','more','water','food','the','my','a'],
+  'i need':    ['to','help','some','the','a','water','my','rest'],
+  'i feel':    ['like','sick','tired','better','bad','good','cold','hot'],
+  'i am':      ['tired','hungry','thirsty','cold','hot','ok','not','happy','sorry','done'],
+  'i have':    ['a','to','pain','some','been','no'],
+  'i would':   ['like','love','rather'],
+  'want to':   ['go','eat','sleep','rest','watch','see','talk','be','drink','sit'],
+  'need to':   ['go','rest','eat','sleep','use','see','talk','move','sit'],
+  'have to':   ['go','be','get','take','wait','use'],
+  'like to':   ['go','eat','watch','see','listen','rest','sit'],
+  'would like':['to','some','a','the','more'],
+  'going to':  ['be','the','get','sleep','rest','eat'],
+  'do you':    ['want','know','think','have','need','like','see'],
+  'can you':   ['help','get','turn','bring','come','please','move','open','close'],
+  'can i':     ['have','get','go','see','talk','sit','rest'],
+  'turn the':  ['tv','light','music','heat','fan','volume'],
+  'in the':    ['morning','room','bed','bathroom','chair','house','evening'],
+  'thank you': ['very','so','for'],
+  'it is':     ['too','not','very','cold','hot','good','time','ok'],
+  'is too':    ['hot','cold','loud','bright','much','fast','hard'],
+  'my head':   ['hurts','is','feels'],
+  'my back':   ['hurts','is','feels'],
+  'the pain':  ['is','in','got','medicine']
 };
 
-/* Spare words for the more-key once the ranked list runs dry offline. */
-const EXTRA_POOL = ['but','so','then','that','with','for','on','at','be','have','know',
-  'see','feel','want','need','like','good','time','day','night','home','here','there',
-  'now','just','very','really','never','always','still','about','because','if','one',
-  'all','more','again','something','nothing','people','things'];
+const FALLBACK_BIGRAM = {
+  i:      ['want','need','am','feel','have','would','like','can','think','love','know','was'],
+  want:   ['to','some','more','water','food','the','my','a','it'],
+  need:   ['to','help','some','the','a','more','water','my'],
+  feel:   ['like','better','sick','tired','good','bad','cold','hot'],
+  am:     ['not','so','very','tired','hungry','thirsty','ok','cold','happy'],
+  have:   ['a','to','some','the','been','no','pain'],
+  would:  ['like','you','love','be','not'],
+  like:   ['to','the','a','some','this','that','it'],
+  some:   ['water','food','help','more','time','music','rest','medicine','coffee','tea','pain'],
+  more:   ['time','water','food','medicine','comfortable','blankets','light'],
+  my:     ['head','back','legs','arm','chest','eyes','mouth','stomach','medicine','family','room','chair'],
+  the:    ['bathroom','bed','tv','light','door','window','nurse','doctor','room','music','phone','pain'],
+  a:      ['little','drink','break','blanket','pillow','minute','doctor','nurse','lot'],
+  to:     ['go','eat','sleep','rest','see','the','talk','be','watch','sit','drink','use','move'],
+  go:     ['to','home','out','back','now','there'],
+  get:    ['the','some','a','up','out','me','my'],
+  turn:   ['on','off','the','it','up','down'],
+  too:    ['hot','cold','loud','bright','much','fast','hard'],
+  very:   ['tired','good','happy','cold','hot','much','sore'],
+  not:    ['feeling','good','now','sure','yet','hungry','comfortable'],
+  please: ['help','stop','come','wait','turn','bring','open','close'],
+  help:   ['me','with','please'],
+  me:     ['some','the','a','please','up','home','to'],
+  it:     ['is','was','hurts','feels','off','on'],
+  is:     ['too','not','it','the','there','very','good'],
+  eat:    ['something','now','later','lunch','dinner','breakfast'],
+  drink:  ['water','some','coffee','tea','juice'],
+  watch:  ['tv','the','a','something'],
+  thank:  ['you'],
+  you:    ['can','are','please','help','know','think','so'],
+  can:    ['you','i','we','someone','it'],
+  could:  ['you','i','we','someone'],
+  will:   ['you','it','be','we'],
+  do:     ['you','not','it','we','i'],
+  did:    ['you','it','we','the'],
+  are:    ['you','we','they','there'],
+  what:   ['is','time','do','are','about','happened'],
+  how:    ['are','is','do','long','much','about'],
+  when:   ['is','can','will','do','are'],
+  where:  ['is','are','the','can'],
+  why:    ['is','not','do','are'],
+  who:    ['is','was','are'],
+  was:    ['not','good','too','the','a'],
+  and:    ['the','i','my','a','then','some'],
+  in:     ['the','my','a','bed','pain','here'],
+  on:     ['the','my','tv','off'],
+  pain:   ['in','is','medicine'],
+  come:   ['here','back','in','with','over'],
+  tired:  ['of','now','today'],
+  this:   ['is','one','morning','hurts'],
+  that:   ['is','one','was','hurts']
+};
 
-/* Common conversational words, roughly frequency-ordered within a letter, for
-   offline prefix filtering. The endpoint does this properly; this keeps the
-   letter root useful with no endpoint at all. */
-const WORDLIST = ('i you the a to and it is that was he she we they this not have has had do does did '
-+ 'be been are were will would can could should may might must what when where who why how which '
-+ 'my your his her its our their me him them us about after again all almost also always am an any '
-+ 'anything around as ask asked at away back bad bathroom be because bed been before behind believe '
-+ 'best better big bit book both bring brother but by call came can car care chair change children '
-+ 'close cold come comfortable coming could day days different dinner doctor dog done door down '
-+ 'drink each early eat eight end enough even evening ever every everything eyes face family far '
-+ 'fast feel feeling feet few find fine first five food for found four friend friends from front '
-+ 'get getting give go going gone good got great green had hand hands happy hard head hear heard '
-+ 'hello help her here high home hope hot hour house how hungry hurt idea important in inside into '
-+ 'it its just keep kind knew know last late later least leave left less let life light like '
-+ 'listen little long look looked looking lot love made make many may maybe me mean medicine might '
-+ 'mind minute moment money more morning most mother move much music must name near need never new '
-+ 'next nice night nine no not nothing now nurse of off often ok old on once one only open or '
-+ 'other our out outside over own pain part people phone place please put question quiet quite '
-+ 'read ready really remember rest right room said same saw say see seem seen seven she show side '
-+ 'since sister sit six sleep slow small so some someone something soon sorry sound speak start '
-+ 'stay still stop story sure take talk tell ten than thank thanks the their them then there these '
-+ 'they thing things think thirsty this those thought three through time tired to today together '
-+ 'told tomorrow tonight too took try turn tv two under until up us use very visit wait walk want '
-+ 'warm was watch water way we week well went were what wheelchair when where which while who why '
-+ 'will window wish with without woke word words work would year years yes yesterday yet young your')
+/* Common conversational words in rough spoken-frequency order, with the
+   daily-care vocabulary this composer exists for mixed in high. No
+   apostrophes — the keyboard has none. */
+const WORD_FREQ = ('i you the a to and it is that was my me want need help water not have do can will '
++ 'yes no we he she they this what when where who why how like feel go get see know think come '
++ 'please thank good more some time now here there up down on off in out be been am are were had '
++ 'has would could should food eat drink sleep rest bathroom bed pain hurts tired hungry thirsty '
++ 'hot cold so but with for at about just back home room door window light tv music phone nurse '
++ 'doctor medicine family chair wheelchair blanket pillow turn open close stop wait sit stand move '
++ 'too very much little day night morning evening today tomorrow tonight yesterday soon later '
++ 'again always never sometimes something nothing anything everything someone one all right ok '
++ 'sorry love happy sad better worse sick well fine comfortable ready done before after over under '
++ 'around inside outside away from them him her his your our their us itchy sore stomach head '
++ 'legs arm chest eyes mouth hand hands feet face hair teeth nose ears neck shoulder knee '
++ 'lunch dinner breakfast coffee tea juice snack hour minute week month year talk say tell ask '
++ 'listen read watch show call visit friend brother sister mother father son daughter wife '
++ 'husband people thing things way work make made take took give gave put keep let leave stay '
++ 'start try use new old big small long short fast slow loud quiet bright dark warm cool clean '
++ 'wet dry heavy different same next last first because maybe really still yet almost enough '
++ 'thanks hello goodbye')
   .split(' ').filter((w, i, a) => a.indexOf(w) === i);
 
-function fallbackFor(context){
-  if (!context) return FALLBACK_START;
-  const last = context.split(/\s+/).pop().toLowerCase().replace(/[^a-z']/g,'');
-  return FALLBACK_BIGRAM[last] || FALLBACK_NEXT;
+/* The hierarchy, assembled: trigram continuations, then bigram, then
+   frequency, deduplicated; at a sentence start, strong starters first. */
+function orderedPool(){
+  const s = sentenceInProgress();
+  const norm = w => (w || '').toLowerCase().replace(/[^a-z']/g, '');
+  let head = [];
+  if (!s.length){
+    head = FALLBACK_START.map(w => w.toLowerCase());
+  } else {
+    const p1 = norm(s[s.length - 1]);
+    if (s.length > 1){
+      const key = norm(s[s.length - 2]) + ' ' + p1;
+      if (TRIGRAM[key]) head = head.concat(TRIGRAM[key]);
+    }
+    if (FALLBACK_BIGRAM[p1]) head = head.concat(FALLBACK_BIGRAM[p1]);
+  }
+  const seen = new Set(), out = [];
+  for (const w of head.concat(WORD_FREQ)){
+    if (!seen.has(w)){ seen.add(w); out.push(w); }
+  }
+  return out;
 }
 
 /* Sentence-position casing: capitalize at a sentence start, and "i" is
@@ -662,11 +721,6 @@ function shapeCase(w){
   return sentenceInProgress().length === 0
     ? w.charAt(0).toUpperCase() + w.slice(1) : w;
 }
-function prefixPool(excludeSet){
-  const pl = prefix.toLowerCase();
-  return WORDLIST.filter(w =>
-    w.startsWith(pl) && !(excludeSet && excludeSet.has(w.toLowerCase())));
-}
 const PREDICT_N = 12;        // ask for more than one screenful; ◂ ▸ page the rest
 function rank(list){ return list.map((w,i) => ({ w, p:(list.length - i)/(list.length*4) })); }
 
@@ -674,9 +728,14 @@ async function fetchPredictions(fresh){
   const seq = ++fetchSeq;
   const context = fresh ? '' : words.join(' ');
 
-  candAll = prefix
-    ? rank(prefixPool().slice(0, PREDICT_N)).map(c => ({ w: shapeCase(c.w), p: c.p }))
-    : rank(fallbackFor(context));
+  {
+    let pool = orderedPool();
+    if (prefix){
+      const pl = prefix.toLowerCase();
+      pool = pool.filter(w => w.startsWith(pl));
+    }
+    candAll = rank(pool.slice(0, PREDICT_N)).map(c => ({ w: shapeCase(c.w), p: c.p }));
+  }
   page = 0;
   bloom();
 
@@ -724,7 +783,9 @@ async function fetchMore(){
   const landOnFresh = prevLen => { page = Math.floor(prevLen / WORDS_SHOWN); bloom(); };
 
   const appendLocal = () => {
-    const src = prefix ? prefixPool(have) : EXTRA_POOL.filter(w => !have.has(w.toLowerCase()));
+    const pl = prefix.toLowerCase();
+    const src = orderedPool().filter(w =>
+      (!prefix || w.startsWith(pl)) && !have.has(w.toLowerCase()));
     const fresh = src.slice(0, WORDS_SHOWN).map(shapeCase);
     if (fresh.length){
       const prevLen = candAll.length;
