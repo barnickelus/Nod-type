@@ -19,7 +19,10 @@
   :root{
     --field:#0F0F11; --chart:#EDEDE6; --red:#FF4054; --grn:#35E07A; --ghost:#70706A;
   }
-  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  /* touch-action:manipulation disables iOS double-tap zoom (user-scalable=no
+     is ignored there) while keeping accessibility pinch zoom. */
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;
+    touch-action:manipulation}
   html,body{height:100%;overflow:hidden;background:var(--field)!important;color:var(--chart);
     font-family:'Archivo',sans-serif}
   #field{position:fixed;inset:0;background:var(--field);z-index:0}
@@ -360,10 +363,14 @@ const zoneActs = { undo: undoWord, prev: prevPage, space: commitTop, next: nextP
 const zones = Array.from(bar.querySelectorAll('.zone'));
 zones.forEach(z => {
   z.insertAdjacentHTML('beforeend', ringSVG(26));
-  z.addEventListener('pointerdown', ev => {
+  const act = z.dataset.act;
+  /* speak listens on click, not pointerdown: in Safari only click/touchend
+     carry the user activation speech synthesis requires, so a pointerdown
+     speak does nothing on an iPad. */
+  z.addEventListener(act === 'speak' ? 'click' : 'pointerdown', ev => {
     ev.preventDefault();
     flashEls([z]);
-    zoneActs[z.dataset.act]();
+    zoneActs[act]();
   });
 });
 
@@ -513,17 +520,32 @@ KB_ROWS.forEach(rowStr => {
 });
 
 /* ---------------- speech ---------------- */
-/* The point of the composer: press speak and the sentence is said aloud. */
+/* The point of the composer: press speak and the whole phrase is said aloud,
+   the word still being typed included. iOS quirks handled: resume() first
+   (iOS leaves the synthesizer stuck paused), and never cancel-then-speak in
+   the same breath — iOS silently swallows that utterance. */
 function speakText(){
-  const text = words.join(' ').trim();
+  if (!('speechSynthesis' in window)) return;
+  const text = (words.join(' ') + ' ' + prefix).trim();
   if (!text) return;
+  const u = new SpeechSynthesisUtterance(text);
+  u.rate = 0.95;
+  const z = zones.find(x => x.dataset.act === 'speak');
+  u.onstart = () => z && z.classList.add('committed');
+  u.onend = u.onerror = () => z && z.classList.remove('committed');
   try {
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 0.95;
-    speechSynthesis.speak(u);
+    speechSynthesis.resume();
+    if (speechSynthesis.speaking || speechSynthesis.pending){
+      speechSynthesis.cancel();
+      setTimeout(() => speechSynthesis.speak(u), 150);
+    } else {
+      speechSynthesis.speak(u);
+    }
   } catch(e){}
 }
+
+/* Belt and braces on the zoom: swallow double-taps outright. */
+document.addEventListener('dblclick', e => e.preventDefault(), { passive: false });
 
 /* ---------------- question awareness ---------------- */
 /* The sentence in progress is everything after the last terminator. If it
