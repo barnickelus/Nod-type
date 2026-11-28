@@ -476,6 +476,7 @@ function padRender(shown){
 /* ---------------- letter root input ---------------- */
 function setPrefix(s){
   prefix = s;
+  toast.textContent = '';
   fetchPredictions();
 }
 
@@ -595,6 +596,7 @@ function nextPage(){
 }
 function afterCommit(fresh){
   lastCommitAt = performance.now();
+  toast.textContent = '';
   renderSentence();
   fetchPredictions(fresh);
 }
@@ -643,7 +645,8 @@ const FALLBACK_BIGRAM = {
   need:   ['to','help','some','the','a','more','water','my'],
   feel:   ['like','better','sick','tired','good','bad','cold','hot'],
   am:     ['not','so','very','tired','hungry','thirsty','ok','cold','happy'],
-  have:   ['a','to','some','the','been','no','pain'],
+  have:   ['a','to','some','the','been','no','pain','you','your'],
+  your:   ['mom','dad','medicine','dinner','phone','family','rest','help'],
   would:  ['like','you','love','be','not'],
   like:   ['to','the','a','some','this','that','it'],
   some:   ['water','food','help','more','time','music','rest','medicine','coffee','tea','pain'],
@@ -706,7 +709,7 @@ const WORD_FREQ = ('i you the a to and it is that was my me want need help water
 + 'around inside outside away from them him her his your our their us itchy sore stomach head '
 + 'legs arm chest eyes mouth hand hands feet face hair teeth nose ears neck shoulder knee '
 + 'lunch dinner breakfast coffee tea juice snack hour minute week month year talk say tell ask '
-+ 'listen read watch show call visit friend brother sister mother father son daughter wife '
++ 'listen read watch show call visit friend mom dad brother sister mother father son daughter wife baby grandma grandpa '
 + 'husband people thing things way work make made take took give gave put keep let leave stay '
 + 'start try use new old big small long short fast slow loud quiet bright dark warm cool clean '
 + 'wet dry heavy different same next last first because maybe really still yet almost enough '
@@ -746,6 +749,26 @@ function shapeCase(w){
 const PREDICT_N = 12;        // ask for more than one screenful; ◂ ▸ page the rest
 function rank(list){ return list.map((w,i) => ({ w, p:(list.length - i)/(list.length*4) })); }
 
+/* Whatever was typed is always itself a choice on the first page, whether or
+   not any dictionary knows it — names and nicknames included. Completions
+   keep the top slots; the literal word takes the last one (or the whole
+   bloom, when nothing else matches). */
+function ensureLiteral(){
+  if (!prefix) return;
+  const pl = prefix.toLowerCase();
+  if (pl.length < 2 && pl !== 'a' && pl !== 'i') return;
+  const i = candAll.findIndex(c => c.w.toLowerCase() === pl);
+  if (i >= 0 && i < WORDS_SHOWN) return;
+  if (i >= 0){
+    const [c] = candAll.splice(i, 1);
+    candAll.splice(WORDS_SHOWN - 1, 0, c);
+    return;
+  }
+  const at = Math.min(WORDS_SHOWN - 1, candAll.length);
+  const p = candAll.length ? Math.max(0.01, candAll[at ? at - 1 : 0].p * 0.9) : 0.25;
+  candAll.splice(at, 0, { w: shapeCase(pl), p });
+}
+
 async function fetchPredictions(fresh){
   const seq = ++fetchSeq;
   const context = fresh ? '' : words.join(' ');
@@ -757,6 +780,7 @@ async function fetchPredictions(fresh){
       pool = pool.filter(w => w.startsWith(pl));
     }
     candAll = rank(pool.slice(0, PREDICT_N)).map(c => ({ w: shapeCase(c.w), p: c.p }));
+    ensureLiteral();
   }
   page = 0;
   bloom();
@@ -781,6 +805,7 @@ async function fetchPredictions(fresh){
     if (list && list.length){
       candAll = list.slice(0, PREDICT_N).map((c,i) =>
         typeof c === 'string' ? { w:c, p:(PREDICT_N - i)/(PREDICT_N*4) } : { w:c.w, p:c.p });
+      ensureLiteral();
       page = 0;
       bloom();
       ledAI.classList.add('on');
