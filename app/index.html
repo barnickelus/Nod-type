@@ -74,12 +74,10 @@
   #pad{position:absolute;width:136px;height:136px;transform:translate(-50%,-50%);z-index:3;
     border:1px solid #2A2A2E;border-radius:50%;background:rgba(15,15,17,.65);
     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
-    cursor:crosshair;touch-action:none;user-select:none;-webkit-user-select:none;
-    transition:border-color .15s}
-  #pad.inking{border-color:var(--red)}
-  #pad.reco #padPre{color:var(--grn)}
+    user-select:none;-webkit-user-select:none}
   #padPre{font-family:'Instrument Serif',serif;font-size:36px;line-height:1;
-    color:var(--chart);letter-spacing:.06em;transition:color .15s}
+    color:var(--chart);letter-spacing:.06em;max-width:120px;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap}
   #padPre:empty{display:none}
   #padCap{font-size:8.5px;letter-spacing:.18em;text-transform:uppercase;color:#4A4A4E;
     max-width:110px;text-align:center;line-height:1.6}
@@ -87,9 +85,18 @@
     text-transform:uppercase;font-weight:600;color:var(--ghost);line-height:1.6}
   #hint b{color:var(--chart);font-weight:600}
   #hint .pg{display:block;font-size:10px;letter-spacing:.2em;color:#4A4A4E}
-  #ink{position:absolute;inset:0;z-index:4;pointer-events:none}
-  #ink polyline{fill:none;stroke:var(--red);stroke-width:3;stroke-linecap:round;
-    stroke-linejoin:round;opacity:.9}
+  /* ---- on-screen keyboard ---- */
+  #kb{position:fixed;left:10px;right:10px;z-index:5;display:flex;flex-direction:column;
+    gap:6px;background:var(--field)}
+  .krow{display:flex;gap:6px;justify-content:center}
+  .krow:nth-child(2){padding:0 4.5%}
+  .key{flex:1;max-width:76px;height:46px;border:1px solid #2A2A2E;border-radius:3px;
+    background:#17171A;color:var(--chart);font:inherit;font-size:17px;font-weight:600;
+    text-transform:uppercase;cursor:pointer;padding:0;
+    user-select:none;-webkit-user-select:none;transition:background .08s,color .08s}
+  .key.wide{max-width:120px;flex:1.7;color:var(--ghost)}
+  .key.hit{background:var(--chart);color:var(--field);border-color:var(--chart)}
+  .zone[data-act=speak]{flex:1.7;color:var(--chart);border-color:#3A3A3E}
   .zone.wide{flex:2.4;font-size:16px;letter-spacing:.16em}
   @media (max-width:480px){ .zone{font-size:11px} .zone.wide{font-size:14px} }
   .zone.hot{color:var(--red);border-color:var(--red);background:rgba(255,64,84,.08)}
@@ -152,7 +159,10 @@
   <div class="zone wide" data-act="space"><span class="zl">space</span></div>
   <div class="zone" data-act="next"><span class="zl">more &#9656;</span></div>
   <div class="zone" data-act="stop"><span class="zl">. stop</span></div>
+  <div class="zone" data-act="speak"><span class="zl">&#128266; speak</span></div>
 </div>
+
+<div id="kb"></div>
 
 <div id="toast"></div>
 <video id="cam" playsinline muted></video>
@@ -234,26 +244,32 @@ let headMode = false;        // true only while camera running AND face tracked
 
 /* ---------------- layout ---------------- */
 const bar = document.getElementById('bar');
+const kb = document.getElementById('kb');
 const strip = document.getElementById('strip');
-const BAR_H = 84;
+const BAR_H = 76;
+const KB_H = 150;            // three 46px rows + gaps
 let barTop = 0;              // y where the key bar's territory begins
+let kbTop = 0;               // y where the keyboard begins = bottom of the field
 
 function layout(){
   const stripH = strip.offsetHeight || 56;
   bar.style.bottom = (stripH + 10) + 'px';
   bar.style.height = BAR_H + 'px';
   barTop = innerHeight - stripH - 10 - BAR_H;
-  toast.style.bottom = (stripH + BAR_H + 24) + 'px';
+  kb.style.bottom = (stripH + 10 + BAR_H + 8) + 'px';
+  kbTop = barTop - 8 - KB_H;
+  toast.style.bottom = (stripH + 10 + BAR_H + 8 + KB_H + 14) + 'px';
+  cam.style.bottom = (stripH + 10 + BAR_H + 8 + KB_H + 14) + 'px';
 }
 
 function bloomCenter(){
   const topSafe = 96;
-  return { x: innerWidth/2, y: topSafe + (barTop - 12 - topSafe)/2 };
+  return { x: innerWidth/2, y: topSafe + (kbTop - 12 - topSafe)/2 };
 }
 function bloomRadius(){
   const c = bloomCenter();
   const rx = innerWidth/2 - 84;
-  const ry = Math.min(c.y - 96, barTop - 12 - c.y) - 6;
+  const ry = Math.min(c.y - 96, kbTop - 12 - c.y) - 6;
   return Math.max(90, Math.min(rx, ry, Math.min(innerWidth, innerHeight)*0.34));
 }
 
@@ -285,10 +301,9 @@ const sectors = document.createElementNS(svgNS, 'svg');
 sectors.id = 'sectors';
 stage.insertBefore(sectors, cross);
 
-/* Centre pad: a neutral rest spot that is also the letter root. Type on a
-   keyboard or draw a block capital on the pad and predictions narrow to
-   words starting with those letters. Also carries the compass hint naming
-   the likeliest word. */
+/* Centre pad: a neutral rest display. It shows the word being typed on the
+   keyboard below (predictions narrow to words starting with it) and the
+   compass hint naming the likeliest word. */
 const pad = document.createElement('div');
 pad.id = 'pad';
 pad.innerHTML = '<div id="padPre"></div><div id="hint"></div><div id="padCap"></div>';
@@ -296,11 +311,8 @@ stage.appendChild(pad);
 const padPre = pad.querySelector('#padPre');
 const hint = pad.querySelector('#hint');
 const padCap = pad.querySelector('#padCap');
-const ink = document.createElementNS(svgNS, 'svg');
-ink.id = 'ink';
-stage.appendChild(ink);
 
-const DEAD_R = 74;           // the pad's territory — head pointer selects nothing here
+let deadR = 74;              // the pad's territory — head pointer selects nothing here
 
 /* Wedges in rank order, matching the label ring: top, upper-left,
    upper-right, left (wrapping through down-left), right (down-right).
@@ -344,7 +356,7 @@ function wedgePath(cx, cy, from, to){
 }
 
 /* Bar zones are permanent DOM; their targets are re-measured every bloom. */
-const zoneActs = { undo: undoWord, prev: prevPage, space: commitTop, next: nextPage, stop: endSentence };
+const zoneActs = { undo: undoWord, prev: prevPage, space: commitTop, next: nextPage, stop: endSentence, speak: speakText };
 const zones = Array.from(bar.querySelectorAll('.zone'));
 zones.forEach(z => {
   z.insertAdjacentHTML('beforeend', ringSVG(26));
@@ -360,11 +372,17 @@ function bloom(){
   targets = [];
   sectors.innerHTML = '';
   sectors.setAttribute('width', innerWidth);
-  /* Clipped at the bar's edge so wedge tint never bleeds behind the keys. */
-  sectors.setAttribute('height', Math.max(0, barTop));
+  /* Clipped at the keyboard's edge so wedge tint never bleeds behind it. */
+  sectors.setAttribute('height', Math.max(0, kbTop));
 
   const c = bloomCenter(), R = bloomRadius();
   const bigR = Math.hypot(innerWidth, innerHeight) * 2;
+  /* Small screens get a smaller pad and smaller labels, so the bloom never
+     crowds its own centre. */
+  const padSize = Math.max(92, Math.min(136, R * 1.05));
+  deadR = padSize / 2 + 4;
+  pad.style.width = pad.style.height = padSize + 'px';
+  const wordScale = Math.max(0.68, Math.min(1, R / 230));
 
   for (const b of WEDGE_BOUNDS){
     const a = b * Math.PI/180;
@@ -381,7 +399,7 @@ function bloom(){
   shown.forEach((cd, i) => {
     const w = WEDGES[i];
     const t01 = Math.min(1, cd.p / maxP);
-    const size = Math.round(24 + t01*20);
+    const size = Math.round((24 + t01*20) * wordScale);
 
     const sec = document.createElementNS(svgNS, 'path');
     sec.setAttribute('class', 'sector');
@@ -409,8 +427,8 @@ function bloom(){
     targets.push({ kind:'word', el, els:[el, sec], x:lx, y:ly, action, dwell:0,
       ringFill: el.querySelector('.fill'), ringC: 2*Math.PI*rr,
       contains(x, y, m){
-        if (y >= barTop) return false;
-        if (Math.hypot(x - c.x, y - c.y) < DEAD_R) return false;
+        if (y >= kbTop) return false;
+        if (Math.hypot(x - c.x, y - c.y) < deadR) return false;
         let th = Math.atan2(y - c.y, x - c.x) * 180/Math.PI;
         if (th < w.from) th += 360;
         return th >= w.from - (m||0) && th < w.to + (m||0);
@@ -429,24 +447,23 @@ function bloom(){
 
   pad.style.left = c.x + 'px';
   pad.style.top  = c.y + 'px';
-  ink.setAttribute('width', innerWidth);
-  ink.setAttribute('height', Math.max(0, barTop));
   padRender(shown);
 }
 
 function padRender(shown){
-  padPre.textContent = prefix.toUpperCase();
+  padPre.textContent = prefix;
+  padPre.style.fontSize = prefix.length > 8 ? '20px' : prefix.length > 5 ? '26px' : '36px';
   if (shown && shown[0]){
     const pages = pageCount();
     hint.innerHTML = '&#8593; <b></b>' +
       (pages > 1 ? '<span class="pg">' + (page+1) + ' / ' + pages + '</span>' : '');
     hint.querySelector('b').textContent = shown[0].w;
   } else {
-    hint.innerHTML = prefix ? '<span class="pg">no matches</span>' : '';
+    hint.innerHTML = prefix ? '<span class="pg">no match</span>' : '';
   }
   padCap.textContent = prefix
-    ? 'more letters narrow · ⌫ removes'
-    : 'draw or type a letter';
+    ? 'space commits this word'
+    : 'type a word below';
 }
 
 /* ---------------- letter root input ---------------- */
@@ -460,7 +477,7 @@ function setPrefix(s){
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (/^[a-zA-Z]$/.test(e.key)){
-    setPrefix((prefix + e.key.toLowerCase()).slice(0, 3));
+    setPrefix((prefix + e.key.toLowerCase()).slice(0, 14));
     e.preventDefault();
   } else if (e.key === 'Backspace' && prefix){
     setPrefix(prefix.slice(0, -1));
@@ -470,161 +487,42 @@ addEventListener('keydown', e => {
   }
 });
 
-/* Drawing: strokes on the pad (they may spill past its edge — pointer capture
-   keeps them). A pause of 650ms ends the letter, so multi-stroke capitals
-   like E, H or X arrive whole before recognition. */
-let drawStrokes = [], curStroke = null, curLine = null, strokeTimer = null;
-
-pad.addEventListener('pointerdown', ev => {
-  ev.preventDefault();
-  ev.stopPropagation();
-  clearTimeout(strokeTimer);
-  pad.setPointerCapture(ev.pointerId);
-  pad.classList.add('inking');
-  curStroke = [{ x: ev.clientX, y: ev.clientY }];
-  curLine = document.createElementNS(svgNS, 'polyline');
-  ink.appendChild(curLine);
+/* On-screen keyboard: three rows, big tap targets. Each tap extends the word
+   being typed; the wide key peels a letter. The typed word shows in the
+   centre pad and roots the predictions around it. */
+const KB_ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm\u232B'];
+KB_ROWS.forEach(rowStr => {
+  const row = document.createElement('div');
+  row.className = 'krow';
+  for (const ch of rowStr){
+    const back = ch === '\u232B';
+    const k = document.createElement('button');
+    k.className = 'key' + (back ? ' wide' : '');
+    k.type = 'button';
+    k.textContent = ch;
+    k.addEventListener('pointerdown', ev => {
+      ev.preventDefault();
+      if (back) setPrefix(prefix.slice(0, -1));
+      else setPrefix((prefix + ch).slice(0, 14));
+      k.classList.add('hit');
+      setTimeout(() => k.classList.remove('hit'), 140);
+    });
+    row.appendChild(k);
+  }
+  kb.appendChild(row);
 });
-pad.addEventListener('pointermove', ev => {
-  if (!curStroke) return;
-  curStroke.push({ x: ev.clientX, y: ev.clientY });
-  curLine.setAttribute('points', curStroke.map(p => p.x + ',' + p.y).join(' '));
-});
-function endStroke(){
-  if (!curStroke) return;
-  if (curStroke.length > 3) drawStrokes.push(curStroke);
-  else if (curLine) curLine.remove();                // a bare tap is not a stroke
-  curStroke = null; curLine = null;
-  pad.classList.remove('inking');
-  if (drawStrokes.length) strokeTimer = setTimeout(finishLetter, 650);
-}
-pad.addEventListener('pointerup', endStroke);
-pad.addEventListener('pointercancel', endStroke);
 
-function finishLetter(){
-  const letter = ppRecognize(drawStrokes);
-  drawStrokes = [];
-  ink.innerHTML = '';
-  if (letter){
-    setPrefix((prefix + letter).slice(0, 3));
-    pad.classList.add('reco');
-    setTimeout(() => pad.classList.remove('reco'), 450);
-  }
-}
-
-/* ---------------- $P point-cloud recognizer ---------------- */
-/* Vatavu, Anthony & Wobbrock's $P: stroke-order and direction invariant, so a
-   block capital drawn any way a hand naturally draws it still matches. The
-   templates are coarse polylines of A-Z; resampling smooths them out. */
-const PP_N = 32;
-
-function ppResample(strokes){
-  const pts = [];
-  strokes.forEach((s, id) => s.forEach(p => pts.push({ x: p.x, y: p.y, id })));
-  let L = 0;
-  for (let i = 1; i < pts.length; i++)
-    if (pts[i].id === pts[i-1].id)
-      L += Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
-  if (!L) return null;
-  const I = L / (PP_N - 1);
-  const out = [{ x: pts[0].x, y: pts[0].y }];
-  let D = 0;
-  for (let i = 1; i < pts.length; i++){
-    if (pts[i].id !== pts[i-1].id) continue;
-    const d = Math.hypot(pts[i].x - pts[i-1].x, pts[i].y - pts[i-1].y);
-    if (D + d >= I && d > 0){
-      const t = (I - D) / d;
-      const q = { x: pts[i-1].x + t*(pts[i].x - pts[i-1].x),
-                  y: pts[i-1].y + t*(pts[i].y - pts[i-1].y), id: pts[i].id };
-      out.push({ x: q.x, y: q.y });
-      pts.splice(i, 0, q);
-      D = 0;
-    } else D += d;
-  }
-  while (out.length < PP_N) out.push({ ...out[out.length-1] });
-  return out.slice(0, PP_N);
-}
-
-function ppNormalize(strokes){
-  const r = ppResample(strokes);
-  if (!r) return null;
-  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9, cx = 0, cy = 0;
-  for (const p of r){
-    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-    minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
-    cx += p.x; cy += p.y;
-  }
-  cx /= r.length; cy /= r.length;
-  const sc = Math.max(maxX - minX, maxY - minY) || 1;
-  return r.map(p => ({ x: (p.x - cx)/sc, y: (p.y - cy)/sc }));
-}
-
-function ppGreedy(a, b){
-  const n = a.length;
-  const step = Math.max(1, Math.floor(Math.sqrt(n)));
-  let best = 1e9;
-  for (let start = 0; start < n; start += step){
-    const used = new Array(n).fill(false);
-    let sum = 0, i = start;
-    do {
-      let bd = 1e9, bj = -1;
-      for (let j = 0; j < n; j++){
-        if (used[j]) continue;
-        const d = (a[i].x - b[j].x)**2 + (a[i].y - b[j].y)**2;
-        if (d < bd){ bd = d; bj = j; }
-      }
-      used[bj] = true;
-      sum += (1 - ((i - start + n) % n) / n) * Math.sqrt(bd);
-      i = (i + 1) % n;
-    } while (i !== start);
-    if (sum < best) best = sum;
-  }
-  return best;
-}
-
-/* Block capitals as coarse polylines in a 100x100 box. */
-const LETTER_SHAPES = {
-  A:[[[20,90],[50,10],[80,90]],[[32,60],[68,60]]],
-  B:[[[20,10],[20,90]],[[20,10],[60,10],[72,22],[72,35],[60,45],[20,45]],
-     [[20,45],[62,45],[76,58],[76,76],[62,90],[20,90]]],
-  C:[[[80,20],[60,8],[35,8],[15,25],[10,50],[15,75],[35,92],[60,92],[80,80]]],
-  D:[[[22,10],[22,90]],[[22,10],[55,10],[76,26],[82,50],[76,74],[55,90],[22,90]]],
-  E:[[[75,10],[20,10],[20,90],[75,90]],[[20,50],[65,50]]],
-  F:[[[75,10],[20,10],[20,90]],[[20,50],[65,50]]],
-  G:[[[80,20],[55,8],[30,10],[12,30],[10,55],[16,78],[36,92],[62,92],[78,80],[80,62],[55,62]]],
-  H:[[[20,10],[20,90]],[[80,10],[80,90]],[[20,50],[80,50]]],
-  I:[[[50,10],[50,90]]],
-  J:[[[70,10],[70,70],[60,88],[40,92],[26,80],[23,68]]],
-  K:[[[20,10],[20,90]],[[75,10],[22,52]],[[35,45],[80,90]]],
-  L:[[[25,10],[25,90],[80,90]]],
-  M:[[[15,90],[15,10],[50,55],[85,10],[85,90]]],
-  N:[[[20,90],[20,10],[80,90],[80,10]]],
-  O:[[[50,8],[26,15],[10,38],[10,62],[26,85],[50,92],[74,85],[90,62],[90,38],[74,15],[50,8]]],
-  P:[[[20,10],[20,90]],[[20,10],[60,10],[75,22],[75,38],[60,50],[20,50]]],
-  Q:[[[50,8],[26,15],[10,38],[10,62],[26,85],[50,92],[74,85],[90,62],[90,38],[74,15],[50,8]],
-     [[62,68],[88,95]]],
-  R:[[[20,10],[20,90]],[[20,10],[60,10],[75,22],[75,38],[60,50],[20,50]],[[35,50],[80,90]]],
-  S:[[[78,18],[58,8],[35,10],[22,25],[30,42],[55,50],[72,58],[78,72],[65,88],[40,92],[20,82]]],
-  T:[[[15,10],[85,10]],[[50,10],[50,90]]],
-  U:[[[20,10],[20,65],[30,85],[50,92],[70,85],[80,65],[80,10]]],
-  V:[[[15,10],[50,90],[85,10]]],
-  W:[[[10,10],[30,90],[50,30],[70,90],[90,10]]],
-  X:[[[15,10],[85,90]],[[85,10],[15,90]]],
-  Y:[[[15,10],[50,50]],[[85,10],[50,50]],[[50,50],[50,90]]],
-  Z:[[[15,10],[85,10],[15,90],[85,90]]]
-};
-const PP_TEMPLATES = Object.entries(LETTER_SHAPES).map(([ch, st]) =>
-  ({ ch, pts: ppNormalize(st.map(s => s.map(([x, y]) => ({ x, y })))) }));
-
-function ppRecognize(strokes){
-  const inPts = ppNormalize(strokes);
-  if (!inPts) return null;
-  let best = null, bd = 1e9;
-  for (const t of PP_TEMPLATES){
-    const d = Math.min(ppGreedy(inPts, t.pts), ppGreedy(t.pts, inPts));
-    if (d < bd){ bd = d; best = t.ch; }
-  }
-  return best && best.toLowerCase();
+/* ---------------- speech ---------------- */
+/* The point of the composer: press speak and the sentence is said aloud. */
+function speakText(){
+  const text = words.join(' ').trim();
+  if (!text) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.95;
+    speechSynthesis.speak(u);
+  } catch(e){}
 }
 
 /* ---------------- question awareness ---------------- */
@@ -656,9 +554,10 @@ function endSentence(){
   if (words.length) words[words.length-1] += isQuestion() ? '?' : '.';
   afterCommit(true);
 }
-/* space = take the best word on offer: commits the largest word currently
-   shown without having to aim at its wedge. */
+/* space: with a word typed on the keyboard, commit exactly that word;
+   otherwise take the best word on offer. */
 function commitTop(){
+  if (prefix){ commitWord(shapeCase(prefix)); return; }
   const top = candAll[page*WORDS_SHOWN] || candAll[0];
   if (top) commitWord(top.w);
 }

@@ -1,8 +1,9 @@
 # OPTOTYPE
 
-A hands-free sentence composer. Words bloom around the centre of a dark field; you
-choose one by pointing at it with your head and holding a slow blink. The look is a
-projected eye-chart — duochrome red for aiming, green for committing.
+A sentence composer for people who can't speak. Compose by tapping, typing, or
+pointing with your head and holding a slow blink — then press **speak** and the
+sentence is said aloud. Words bloom around the centre of a dark field; the look
+is a projected eye-chart — duochrome red for aiming, green for committing.
 
 Two static pages, no build step, no bundler, no server: a setup page that grants
 the camera, calibrates the pointer and configures predictions, and the composer
@@ -89,20 +90,20 @@ Below the field sits a five-key bar, each key a full-height region of its own:
 |---|---|
 | **⌫ undo** | remove the last word |
 | **◂** | back a page of predictions |
-| **space** | commit the biggest word currently shown — the "just take the obvious one" key |
+| **space** | with a word typed on the keyboard, commit exactly that word; otherwise commit the biggest word shown |
 | **more ▸** | your word isn't here: page forward, and past the last page fetch genuinely *new* words (the endpoint is told which to avoid; offline, a spare pool fills in) |
 | **. stop** | end the sentence and start the next — it watches the sentence's form and becomes **? stop** when you're asking a question ("What…", "Can…", "How…"), ending it with a question mark instead |
+| **🔊 speak** | say the composed text aloud (the browser's own speech synthesis — no network, works offline) |
 
-The centre rest spot is a **letter pad**. Type a letter on a keyboard, or draw
-a block capital on the pad with a finger or stylus, and the predictions narrow
-to words starting with it — up to three letters, each one narrowing further.
-Backspace (or the ⌫ undo key) peels a letter off, Escape clears, and committing
-a word resets the root. Drawing is recognised in the browser by an embedded $P
-point-cloud recognizer — stroke order and direction don't matter, and
-multi-stroke capitals like E or H are collected until a short pause ends the
-letter. No network, nothing leaves the page. With an endpoint configured, the
-letter root is passed along so the model ranks real continuations that start
-with those letters; offline, a built-in word list is filtered the same way.
+Between the field and the key bar sits an **on-screen keyboard** (a physical
+keyboard works too, no clicking into a field needed). Each letter typed shows
+in the centre circle and narrows the predictions to words starting with it;
+the wide ⌫ key (or the undo key, or Backspace) peels letters off, and Escape
+clears. **Space commits exactly the word you typed**, so anything can be said
+even when prediction doesn't offer it — and tapping a suggested completion
+commits that instead. With an endpoint configured, the typed root is passed
+along so the model ranks real continuations that start with it; offline, a
+built-in word list is filtered the same way.
 
 The pad also carries the compass: the likeliest word by name with an arrow at
 its wedge (**↑ light · 1/3**) and the page count — so the eye knows where to
